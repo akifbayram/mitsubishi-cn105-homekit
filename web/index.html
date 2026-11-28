@@ -647,6 +647,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 .mode-row{width:100%;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .mode-row:active{background:var(--surface2);}
 .mode-row:focus-visible{outline-offset:-3px;}
+/* A link row that closes a padded card bleeds to the card's edges, so the whole band is the tap target. */
+a.mode-row{text-decoration:none;}
+a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;padding:16px 18px 18px;border-radius:0 0 var(--radius-card) var(--radius-card);}
 .mode-main{display:flex;flex-direction:column;flex:1;min-width:0;}
 .mode-ico{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:7px;background:var(--c);color:#fff;transition:background .2s,color .2s;}
 .mode-ico svg{width:17px;height:17px;}
@@ -1369,6 +1372,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       </div>
     </div>
     <div class="log-box" id="evBox"></div>
+    <a class="card-section inset-row mode-row" href="/licenses"><span class="lbl">Open Source Licenses</span><svg class="mode-chev" aria-hidden="true"><use href="#icChev"/></svg></a>
   </div>
 
   <!-- ===== LOGS ===== -->

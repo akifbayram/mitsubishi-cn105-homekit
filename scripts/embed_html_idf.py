@@ -5,14 +5,64 @@ Usage:
     python3 embed_html_idf.py --input <html_file> --output <gz_file> \
         [--brand-name X] [--brand-ap-prefix X] [--brand-ap-password X] \
         [--brand-model X] [--brand-theme-color X] [--fw-version X] \
-        [--board-fw-id X] [--update-versions-url X]
+        [--board-fw-id X] [--update-versions-url X] [--notices X]
 """
 
 import argparse
 import gzip
+import html
 import os
 import re
 import sys
+
+# THIRD_PARTY_NOTICES.txt layout, written by scripts/gen_third_party_notices.py:
+# a preamble, then one entry per NOTICE_RULE line. An entry is its name, optional
+# "Key: value" lines, a NOTICE_BODY_RULE line and the verbatim notice text.
+NOTICE_RULE = "=" * 80
+NOTICE_BODY_RULE = "-" * 80
+DEFAULT_NOTICES = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "THIRD_PARTY_NOTICES.txt",
+)
+
+
+def parse_notices(text: str) -> list:
+    """Entries of a notices file as dicts: name, license, source, body."""
+    entries = []
+    for chunk in text.split("\n" + NOTICE_RULE + "\n")[1:]:
+        head, sep, body = chunk.partition("\n" + NOTICE_BODY_RULE + "\n")
+        lines = head.split("\n")
+        if not sep or not lines[0].strip() or not body.strip():
+            raise ValueError(f"malformed notices entry: {head[:60]!r}")
+        meta = dict(line.split(": ", 1) for line in lines[1:])
+        entries.append({
+            "name": lines[0],
+            "license": meta.get("License", ""),
+            "source": meta.get("Source", ""),
+            "body": body.strip("\n"),
+        })
+    if not entries:
+        raise ValueError("notices file has no entries")
+    return entries
+
+
+def render_notices_html(entries: list) -> str:
+    """One collapsed <details> row per entry; the notice text stays verbatim."""
+    out = []
+    for e in entries:
+        tag = f'<span class="lic-tag">{html.escape(e["license"])}</span>' if e["license"] else ""
+        src = (
+            f'<a class="lic-src" href="{html.escape(e["source"])}" target="_blank" rel="noopener">'
+            f'{html.escape(e["source"])}</a>'
+            if e["source"] else ""
+        )
+        out.append(
+            '<details class="lic"><summary>'
+            f'<span class="lic-main"><span class="lic-name">{html.escape(e["name"])}</span>{tag}</span>'
+            '<svg class="chev" aria-hidden="true"><use href="#icChev"/></svg>'
+            f'</summary><div class="lic-body">{src}<pre>{html.escape(e["body"], quote=False)}</pre></div></details>'
+        )
+    return "".join(out)
 
 
 def _minify_css(css: str) -> str:
@@ -66,7 +116,8 @@ DEFAULTS = {
 }
 
 
-def embed(input_file: str, output_file: str, brand_vars: dict) -> None:
+def embed(input_file: str, output_file: str, brand_vars: dict,
+          notices_file: str = DEFAULT_NOTICES) -> None:
     if not os.path.isfile(input_file):
         print(f"ERROR: {input_file} not found", file=sys.stderr)
         sys.exit(1)
@@ -82,6 +133,16 @@ def embed(input_file: str, output_file: str, brand_vars: dict) -> None:
     # Minify inline CSS, JS, and inter-tag whitespace
     pre_min = len(text)
     text = _minify_html(text)
+
+    # After minifying: the notice texts are verbatim and must not be touched.
+    if "{{NOTICES_HTML}}" in text:
+        if not os.path.isfile(notices_file):
+            print(f"ERROR: {notices_file} not found", file=sys.stderr)
+            sys.exit(1)
+        with open(notices_file, encoding="utf-8") as f:
+            notices = render_notices_html(parse_notices(f.read()))
+        pre_min += len(notices)
+        text = text.replace("{{NOTICES_HTML}}", notices)
     raw = text.encode("utf-8")
 
     compressed = gzip.compress(raw, compresslevel=9)
@@ -113,6 +174,7 @@ def main() -> None:
     parser.add_argument("--board-fw-id", default="", help="Board key in the release index; empty hides the version menu")
     parser.add_argument("--update-versions-url", default="", help="Release index (versions.json) URL; empty hides the version menu and the beta toggle")
     parser.add_argument("--support-url", default="", help="Help & Support link in the footer; empty hides it")
+    parser.add_argument("--notices", default=DEFAULT_NOTICES, help="Third-party notices file rendered into {{NOTICES_HTML}}")
     args = parser.parse_args()
 
     brand_vars = {
@@ -127,7 +189,7 @@ def main() -> None:
         "SUPPORT_URL": args.support_url,
     }
 
-    embed(args.input, args.output, brand_vars)
+    embed(args.input, args.output, brand_vars, args.notices)
 
 
 if __name__ == "__main__":

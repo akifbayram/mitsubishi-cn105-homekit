@@ -39,6 +39,7 @@ private:
     // ── HTTP handlers (static, access global webUI instance) ────────────────
     static esp_err_t handleRoot(httpd_req_t *req);
     static esp_err_t handleRecoveryPage(httpd_req_t *req);
+    static esp_err_t handleLicenses(httpd_req_t *req);
     static esp_err_t handleRedirect404(httpd_req_t *req, httpd_err_code_t error);
     static esp_err_t handleWifiStatus(httpd_req_t *req);
     static esp_err_t handleWifiSetup(httpd_req_t *req);

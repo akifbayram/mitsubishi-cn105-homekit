@@ -383,7 +383,7 @@ The page is organised into cards:
 - **Link** — paired dial model, firmware, signal, last seen; pair, *Pair another Link*, and cancel; a per-dial *Forget* plus *Forget All* once two or more dials are paired (see [Serin Link](#serin-link))
 - **Device** — device name, °C/°F, vane type, Unit Capabilities (which HVAC modes your unit actually has), log level, and settings export/import; poll interval, CN105 baud rate, and factory reset sit behind an **Advanced** disclosure
 - **Firmware** — installed version, the version menu, manual `.bin` upload, **Flash LED** to identify the device, and Restart (see [OTA Updates](#ota-updates))
-- **About** — board, firmware, IP, mDNS name, MAC, last reset reason, boot and crash counts, free and lowest-ever heap, WiFi and heat-pump drop counters, a persistent device event log, one-tap **Copy Diagnostics** for support, and the safe-mode banner
+- **About** — board, firmware, IP, mDNS name, MAC, last reset reason, boot and crash counts, free and lowest-ever heap, WiFi and heat-pump drop counters, a persistent device event log, one-tap **Copy Diagnostics** for support, the safe-mode banner, and **Open Source Licenses**
 - **Diagnostics · Logs** — real-time log streaming over WebSocket
 
 Settings export/import includes the room mode, BLE sensor identities and
@@ -435,4 +435,4 @@ Apple, Apple Home, and HomeKit are trademarks of Apple Inc. Mitsubishi Electric 
 
 ## License
 
-MIT
+MIT. The notices for the third-party software in the firmware are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt); a device shows them under **About › Open Source Licenses** (`/licenses`).
