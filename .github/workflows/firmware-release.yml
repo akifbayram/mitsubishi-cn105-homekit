@@ -297,6 +297,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The notices for the code inside the binaries; the same file the
+      # firmware serves at /licenses.
+      - name: Checkout third-party notices
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: THIRD_PARTY_NOTICES.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v8
         with:
@@ -317,4 +326,6 @@ jobs:
           # Publication waits for validated distribution deployment above.
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-          files: release/firmware-*.bin
+          files: |
+            release/firmware-*.bin
+            THIRD_PARTY_NOTICES.txt

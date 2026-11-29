@@ -57,6 +57,7 @@ static bool isApSubnetClient(httpd_req_t *) { return apClient; }
 static const char CNA_PAGE[] = "recovery", MANIFEST_JSON[] = "manifest";
 static const uint8_t web_ui_html_gz_start[] = {0}, web_ui_html_gz_end[] = {0};
 static const uint8_t recovery_html_gz_start[] = {0}, recovery_html_gz_end[] = {0};
+static const uint8_t licenses_html_gz_start[] = {0}, licenses_html_gz_end[] = {0};
 static const uint8_t icon_192_png_start[] = {0}, icon_192_png_end[] = {0};
 static const uint8_t icon_512_png_start[] = {0}, icon_512_png_end[] = {0};
 static const uint8_t favicon_png_start[] = {0}, favicon_png_end[] = {0};
@@ -91,6 +92,7 @@ public:
     static bool requireSameOrigin(httpd_req_t *);
     static esp_err_t handleRoot(httpd_req_t *);
     static esp_err_t handleRecoveryPage(httpd_req_t *);
+    static esp_err_t handleLicenses(httpd_req_t *);
     static esp_err_t handleWifiStatus(httpd_req_t *);
     static esp_err_t handleWifiScan(httpd_req_t *);
     static esp_err_t handleManifest(httpd_req_t *);
@@ -166,7 +168,8 @@ int main() {
     expectGuard(std::string(200, 'a').c_str(), "", false);
     expectGuard("192.168.4.1", std::string(200, 'a').c_str(), false);
     using Handler = esp_err_t (*)(httpd_req_t *);
-    Handler handlers[] = {WebUI::handleRoot, WebUI::handleRecoveryPage, WebUI::handleWifiStatus,
+    Handler handlers[] = {WebUI::handleRoot, WebUI::handleRecoveryPage, WebUI::handleLicenses,
+        WebUI::handleWifiStatus,
         WebUI::handleWifiScan, WebUI::handleManifest, WebUI::handleIcon192,
         WebUI::handleIcon512, WebUI::handleFavicon, WebUI::wsPreHandshake};
     for (bool ap : {false, true}) {
@@ -223,7 +226,8 @@ int main() {
 
 redirect = "WebUI::handleRedirect404" if "esp_err_t WebUI::handleRedirect404(" in SOURCE else "handleRedirect404"
 methods = ["WebUI::requireSameOrigin", "WebUI::sendGzipPage", "requestHostAllowed",
-           "serveCNAPage", "WebUI::handleRoot", "WebUI::handleRecoveryPage", redirect, "WebUI::handleWifiStatus",
+           "serveCNAPage", "WebUI::handleRoot", "WebUI::handleRecoveryPage", "WebUI::handleLicenses", redirect,
+           "WebUI::handleWifiStatus",
            "WebUI::handleWifiScan", "WebUI::handleManifest", "WebUI::handleIcon192",
            "WebUI::handleIcon512", "WebUI::handleFavicon", "WebUI::applyCaptivePortalHandler"]
 with tempfile.TemporaryDirectory() as build:

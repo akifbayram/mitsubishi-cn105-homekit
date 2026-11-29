@@ -202,9 +202,27 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/recovery.html.gz
     VERBATIM
 )
 
+# The /licenses page: THIRD_PARTY_NOTICES.txt rendered into web/licenses.html.
+# The notices file is committed; regenerate it with
+# scripts/gen_third_party_notices.py when a dependency changes.
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/licenses.html.gz
+    COMMAND python3 ${PROJECT_DIR}/scripts/embed_html_idf.py
+        --input ${PROJECT_DIR}/web/licenses.html
+        --output ${CMAKE_CURRENT_BINARY_DIR}/licenses.html.gz
+        --brand-name "${BRAND_NAME}"
+        --brand-theme-color "${BRAND_THEME_COLOR}"
+        --fw-version "${PROJECT_VER}"
+        --notices ${PROJECT_DIR}/THIRD_PARTY_NOTICES.txt
+    DEPENDS ${PROJECT_DIR}/web/licenses.html ${PROJECT_DIR}/THIRD_PARTY_NOTICES.txt
+            ${PROJECT_DIR}/scripts/embed_html_idf.py
+    COMMENT "Generating licenses.html.gz"
+    VERBATIM
+)
+
 # ── Embed all binary assets via linker symbols ───────────────────────────────
 target_add_binary_data(${COMPONENT_TARGET} ${CMAKE_CURRENT_BINARY_DIR}/web_ui.html.gz BINARY)
 target_add_binary_data(${COMPONENT_TARGET} ${CMAKE_CURRENT_BINARY_DIR}/recovery.html.gz BINARY)
+target_add_binary_data(${COMPONENT_TARGET} ${CMAKE_CURRENT_BINARY_DIR}/licenses.html.gz BINARY)
 target_add_binary_data(${COMPONENT_TARGET} ${PROJECT_DIR}/web/icon-192.png BINARY)
 target_add_binary_data(${COMPONENT_TARGET} ${PROJECT_DIR}/web/icon-512.png BINARY)
 target_add_binary_data(${COMPONENT_TARGET} ${PROJECT_DIR}/web/favicon.png BINARY)

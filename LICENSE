@@ -25,7 +25,9 @@ SOFTWARE.
 Third-party components
 ================================================================================
 
-This firmware links and/or vendors the following, each under its own license:
+This firmware links and/or vendors the following, each under its own license.
+THIRD_PARTY_NOTICES.txt has the full list with every copyright notice and
+license text; the firmware serves the same file at /licenses.
 
   Monocypher (main/sl2_monocypher/)          CC0-1.0 or BSD-2-Clause
     Ed25519/SHA-512 + X25519 subset, unmodified from upstream @ 1830c06d.

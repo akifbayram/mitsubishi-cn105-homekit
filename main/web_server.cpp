@@ -36,6 +36,8 @@ extern const uint8_t web_ui_html_gz_start[] asm("_binary_web_ui_html_gz_start");
 extern const uint8_t web_ui_html_gz_end[]   asm("_binary_web_ui_html_gz_end");
 extern const uint8_t recovery_html_gz_start[] asm("_binary_recovery_html_gz_start");
 extern const uint8_t recovery_html_gz_end[]   asm("_binary_recovery_html_gz_end");
+extern const uint8_t licenses_html_gz_start[] asm("_binary_licenses_html_gz_start");
+extern const uint8_t licenses_html_gz_end[]   asm("_binary_licenses_html_gz_end");
 extern const uint8_t icon_192_png_start[] asm("_binary_icon_192_png_start");
 extern const uint8_t icon_192_png_end[]   asm("_binary_icon_192_png_end");
 extern const uint8_t icon_512_png_start[] asm("_binary_icon_512_png_start");
@@ -52,6 +54,7 @@ static const char* assetEtag() {
         uint32_t crc = 0;
         crc = esp_rom_crc32_le(crc, web_ui_html_gz_start,   (uint32_t)(web_ui_html_gz_end   - web_ui_html_gz_start));
         crc = esp_rom_crc32_le(crc, recovery_html_gz_start, (uint32_t)(recovery_html_gz_end - recovery_html_gz_start));
+        crc = esp_rom_crc32_le(crc, licenses_html_gz_start, (uint32_t)(licenses_html_gz_end - licenses_html_gz_start));
         crc = esp_rom_crc32_le(crc, icon_192_png_start,     (uint32_t)(icon_192_png_end     - icon_192_png_start));
         crc = esp_rom_crc32_le(crc, icon_512_png_start,     (uint32_t)(icon_512_png_end     - icon_512_png_start));
         crc = esp_rom_crc32_le(crc, favicon_png_start,      (uint32_t)(favicon_png_end      - favicon_png_start));
@@ -147,6 +150,14 @@ esp_err_t WebUI::handleRecoveryPage(httpd_req_t *req) {
     if (!requireSameOrigin(req)) return ESP_FAIL;
     return sendGzipPage(req, recovery_html_gz_start,
                         (size_t)(recovery_html_gz_end - recovery_html_gz_start));
+}
+
+// GET /licenses: the third-party notices (THIRD_PARTY_NOTICES.txt) as a page.
+// Static and served in every mode, so the notices travel with the binary.
+esp_err_t WebUI::handleLicenses(httpd_req_t *req) {
+    if (!requireSameOrigin(req)) return ESP_FAIL;
+    return sendGzipPage(req, licenses_html_gz_start,
+                        (size_t)(licenses_html_gz_end - licenses_html_gz_start));
 }
 
 // ── CNA (Captive Network Assistant) detection page ──────────────────────────
@@ -516,7 +527,7 @@ bool WebUI::begin(CN105Controller *ctrl) {
     config.server_port      = 80;
     config.ctrl_port        = 32769;  // Different from default to avoid conflict
     config.stack_size       = 8192;   // Default 4096 too small for WS handlers + log buffers
-    config.max_uri_handlers = 12;     // Default 8 too few for all endpoints; 1 spare so
+    config.max_uri_handlers = 13;     // Default 8 too few for all endpoints; 1 spare so
                                        // the next handler doesn't silently fail to register
     config.max_open_sockets = WebWsTransport::MAX_CLIENTS;
     config.lru_purge_enable = true;
@@ -673,6 +684,13 @@ bool WebUI::begin(CN105Controller *ctrl) {
         .handle_ws_control_frames = false, .supported_subprotocol = NULL
     };
     if (!registerUri(&faviconUri)) return false;
+
+    const httpd_uri_t licensesUri = {
+        .uri = "/licenses", .method = HTTP_GET, .handler = handleLicenses,
+        .user_ctx = this, .is_websocket = false,
+        .handle_ws_control_frames = false, .supported_subprotocol = NULL
+    };
+    if (!registerUri(&licensesUri)) return false;
 
     // If the fallback AP was already active before the server came up, install
     // the captive portal handler now (setAPMode() may have run pre-begin()).
