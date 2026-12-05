@@ -822,6 +822,10 @@ bool BleSensor::isDiscovering() {
     return s_discoveryMode.load();
 }
 
+bool BleSensor::isDiscoveryStopping() {
+    return s_discoveryStopReq.load();
+}
+
 uint32_t BleSensor::discoveryElapsedMs() {
     return s_discoveryMode.load() ? uptime_ms() - s_discoveryStart.load() : 0;
 }

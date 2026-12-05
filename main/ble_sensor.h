@@ -92,6 +92,7 @@ namespace BleSensor {
     void startDiscovery();
     void stopDiscovery();                // Any task; ends the session on the next poll
     bool isDiscovering();
+    bool isDiscoveryStopping();          // True between stopDiscovery() and pollDiscoveryComplete()
     uint32_t discoveryElapsedMs();       // 0 when no session is open
     bool pollDiscoveryUpdate();          // Returns true when new devices found
     bool pollDiscoveryComplete();        // Returns true once when done

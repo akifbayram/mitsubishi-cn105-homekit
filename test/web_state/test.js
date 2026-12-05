@@ -995,5 +995,58 @@ const limits=(v)=>({custom:v.custom,min:v.min,max:v.max});
   const handEdited=newRanges();
   await importFile(handEdited,{autoSingle:'yes'});
   same(handEdited.sent,[{cmd:'config',requestId:1}],'only a boolean is forwarded');
+
+  // Monotonic stateRev + FIFO per-key pending holds prevent 1 Hz push flapping.
+  {
+    const { newStateSync } = require('./extract.js');
+    let now = 1000;
+    const sync = newStateSync(() => now);
+    same(sync.accept({ stateRev: 5 }), true, 'initial stateRev accepted');
+    same(sync.accept({ stateRev: 5 }), true, 'steady-state equal stateRev accepted');
+    same(sync.accept({ stateRev: 4 }), false, 'stale lower stateRev dropped');
+
+    // Interleaved commands: cmd 1 (set -> rev 6) then cmd 2 (config on hkSvc -> rev 7).
+    sync.noteWrite('set');
+    sync.noteWrite('config');
+    sync.hold('hkSvc');
+    same(sync.held('hkSvc', { stateRev: 5 }), true, 'in-flight 1 Hz frame stays held');
+    same(sync.held('hkSvc', { stateRev: 6 }), true, 'earlier command ack does not release later key');
+    same(sync.held('hkSvc', { stateRev: 7 }), false, 'matching stateRev releases key');
+    same(sync.held('hkSvc', { stateRev: 7 }), false, 'released key stays released');
+
+    // Rapid repeated clicks on the same key stay held until the final ack.
+    same(sync.accept({ stateRev: 7 }), true, 'advance rev to 7');
+    sync.noteWrite('config'); sync.hold('room'); // needs 8
+    sync.noteWrite('config'); sync.hold('room'); // needs 9
+    sync.noteWrite('config'); sync.hold('room'); // needs 10
+    same(sync.held('room', { stateRev: 8 }), true, 'first ack keeps room held');
+    same(sync.held('room', { stateRev: 9 }), true, 'second ack keeps room held');
+    same(sync.held('room', { stateRev: 10 }), false, 'final ack releases room');
+
+    // Safety deadline releases even if an ack never arrives, and pendingSeq self-heals.
+    same(sync.accept({ stateRev: 10 }), true, 'advance rev to 10');
+    sync.noteWrite('config'); sync.hold('beta', 3000);
+    now += 2999;
+    same(sync.held('beta', { stateRev: 10 }), true, 'held before safety deadline');
+    now += 2;
+    same(sync.held('beta', { stateRev: 10 }), false, 'safety deadline self-heals stuck hold');
+    // A subsequent write after an unacked write must NOT suffer permanent +1 skew.
+    sync.noteWrite('config'); sync.hold('logLevel');
+    same(sync.held('logLevel', { stateRev: 11 }), false, 'pendingSeq self-healed so next write releases on rev+1');
+
+    // Reconnect resets revision tracking so a rebooted device (stateRev=1) is accepted.
+    sync.reset();
+    same(sync.accept({ stateRev: 1 }), true, 'post-reconnect lower stateRev accepted after reset');
+    same(sync.accept({}), true, 'legacy frame without stateRev accepted');
+
+    // Pin dual-slider drag guard and timer cancellation on the shipped HTML.
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'index.html'), 'utf8');
+    assert.ok(html.includes('if(!dualLocked&&!dualDragging&&!keyHeld(\'dual\',s)'), 'renderDual must guard active drags and pending acks');
+    assert.ok(html.includes('if(dualLockTimer) clearTimeout(dualLockTimer);'), 'armDualLock must cancel previous unlock timer');
+    checks += 2;
+  }
+
   console.log('PASS: web state handling ('+checks+' checks plus range transactions)');
 })().catch(function(e){console.error(e);process.exitCode=1});

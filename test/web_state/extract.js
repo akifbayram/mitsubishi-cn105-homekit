@@ -202,5 +202,16 @@ const autoViewBlock = vm.runInThisContext(
   { filename: 'web/index.html#auto-view' }
 )();
 
+// Monotonic stateRev + per-key pending-ack holds with injectable clock.
+const stateSyncFactory = vm.runInThisContext(
+  '(function(){return function(nowFn){\n' +
+  '  var Date={now:nowFn||function(){return 1000}};\n' +
+  block('state-sync') + '\n' +
+  '  return {accept:acceptStateRev,noteWrite:notePendingWrite,hold:holdKey,held:keyHeld,reset:resetStateSync};\n' +
+  '};})',
+  { filename: 'web/index.html#state-sync' }
+)();
+
 module.exports = { newUi: factory, newRanges: rangeFactory, newRoom: roomFactory, newRoomRender: roomRenderFactory, mergeState, bleScanView, DEFAULTS,
+  newStateSync: stateSyncFactory,
   autoView: autoViewBlock.autoView, singleHeadline: autoViewBlock.singleHeadline, restartPending: autoViewBlock.restartPending };

@@ -75,8 +75,8 @@ esp_err_t WebUI::wsClientConnected(httpd_req_t *req) {
     webUI._ws.connected(fd);
 
     LOG_INFO("WebSocket client connected (fd=%d)", fd);
-    // Push initial state immediately (broadcast reaches this new client too)
-    webUI.pushState();
+    // Push initial state synchronously to this client (and broadcast to others)
+    webUI.pushState(fd);
     webUI.sendDeviceInfo(fd);
     // A page (re)loaded during a long Add Sensor session missed the
     // sensors found so far; main re-sends the list if a scan is open.
@@ -403,12 +403,15 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
             else if (!strcmp(key, "vane")) batch.unit.vane = strToVane(strVal);
             else batch.unit.wideVane = strToWideVane(strVal);
         }
+        const int fd = httpd_req_to_sockfd(req);
         const auto result = invalid ? SetpointRange::Result::Invalid : SetpointControl::submit(batch);
-        if (result != SetpointRange::Result::Ok || cJSON_HasObjectItem(parsed.get(), "requestId")) {
+        if (result != SetpointRange::Result::Ok) {
             char reply[256];
             webRangeReply(parsed.get(), result, reply, sizeof(reply));
-            sendWsText(httpd_req_to_sockfd(req), reply);
-            if (result != SetpointRange::Result::Ok) return;
+            _stateRev.fetch_add(1, std::memory_order_acq_rel);
+            pushState(fd);
+            sendWsText(fd, reply);
+            return;
         }
 
         // Night gate: gather every field first, save once — the batching
@@ -446,17 +449,26 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
                      clearSet ? " (location cleared)" : "");
         }
 
-        // Immediately push state with wanted values so the client doesn't
-        // have to wait up to 1s for the next periodic push (which may
-        // carry stale values if it was already in-flight).
-        pushState();
+        // Bump revision and push directly to the caller synchronously before
+        // any requestId ack, so stale in-flight 1 Hz pushes can never overwrite
+        // this command's state.
+        _stateRev.fetch_add(1, std::memory_order_acq_rel);
+        pushState(fd);
+        if (cJSON_HasObjectItem(parsed.get(), "requestId")) {
+            char reply[256];
+            webRangeReply(parsed.get(), result, reply, sizeof(reply));
+            sendWsText(fd, reply);
+        }
 
     } else if (strcmp(cmd, "config") == 0) {
         // Checked configuration: validate and persist the entire range/band first.
+        const int fd = httpd_req_to_sockfd(req);
         char reply[256];
         const auto result = webApplyRangeConfig(msg, reply, sizeof(reply));
         if (result != SetpointRange::Result::Ok) {
-            sendWsText(httpd_req_to_sockfd(req), reply);
+            _stateRev.fetch_add(1, std::memory_order_acq_rel);
+            pushState(fd);
+            sendWsText(fd, reply);
             return;
         }
         // ── Configuration commands ───────────────────────────────────────
@@ -637,19 +649,20 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
             changed = true;
         }
 
+        bool roomChanged = false;
 #ifdef BLE_ENABLE
         bool bleEnabledVal;
         if (webGetBool(parsed.get(), "bleEnabled", &bleEnabledVal)) {
             BleSensor::setBleEnabled(bleEnabledVal);
             LOG_INFO("Config bleEnabled=%s", bleEnabledVal ? "ON" : "OFF");
-            pushState();
+            roomChanged = true;
         }
 
         char bleAddrVal[18];
         if (webGetString(parsed.get(), "bleAddr", bleAddrVal, sizeof(bleAddrVal))) {
             BleSensor::setAddr(bleAddrVal);
             LOG_INFO("Config bleAddr=%s", bleAddrVal);
-            pushState();  // setAddr() already persists; just confirm to the UI at once
+            roomChanged = true;
         }
 #endif
 
@@ -661,6 +674,7 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
                 settings.get().roomStaleTimeoutS = (uint16_t)bleTimeoutVal;
                 LOG_INFO("Config bleTimeout=%ds", bleTimeoutVal);
                 changed = true;  // saved + pushState() handled by the `changed` block below
+                roomChanged = true;
             }
         }
 
@@ -684,13 +698,10 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
                     settings.get().roomMode   = 0;
                     settings.get().roomSingle = single;
                     settings.save();
+                    roomChanged = true;
                     LOG_INFO("Config roomSource=%d", roomSourceVal);
                 }
             }
-            // Push on accept AND reject: the web UI paints its source rows
-            // optimistically on tap, and this echo is what confirms the
-            // selection or snaps a rejected one back.
-            pushState();
         }
 
         // ── Blending model (averaging rework). Writes are echoed with ONE
@@ -771,6 +782,7 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
                                      addName[0] ? addName : (keepStored ? nullptr : defName));
                 LOG_INFO("Config bleAdd slot=%d mac=%s", slot, addMac);
                 BleSensor::stopDiscovery();   // a pick (or manual add) ends Add Sensor
+                roomChanged = true;
             }
         }
 
@@ -778,6 +790,7 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
         if (webGetInt(parsed.get(), "bleDelIdx", &delIdx)) {
             BleSensor::setSensor(delIdx, "", nullptr);
             LOG_INFO("Config bleDel slot=%d", delIdx);
+            roomChanged = true;
         }
 
         int renIdx;
@@ -788,19 +801,29 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
         }
 #endif
 
-        if (roomSave) settings.save();
+        if (roomSave) {
+            settings.save();
+            roomChanged = true;
+        }
         if (changed) settings.save();
-        pushState();
-        sendWsText(httpd_req_to_sockfd(req), reply);
+        // Bump stateRev after all NVS writes finish, then signal main's room
+        // sync (so main's follow-up pushStateNow() stamps this new stateRev)
+        // and send state directly to the caller BEFORE rangeResult.
+        _stateRev.fetch_add(1, std::memory_order_acq_rel);
+        if (roomChanged) _roomSyncRequested.store(true);
+        pushState(fd);
+        sendWsText(fd, reply);
 
     } else if (strcmp(cmd, "bleScan") == 0) {
 #ifdef BLE_ENABLE
         if (!BleSensor::isBleEnabled()) {
             LOG_WARN("BLE scan rejected — BLE not enabled");
-        } else if (!BleSensor::isDiscovering()) {
+        } else if (!BleSensor::isDiscovering() || BleSensor::isDiscoveryStopping()) {
             _discoveryRequested.store(true); // start/reset pending results on main
             LOG_INFO("BLE discovery scan requested");
         }
+        _stateRev.fetch_add(1, std::memory_order_acq_rel);
+        pushState(httpd_req_to_sockfd(req));
 #endif
 
     } else if (strcmp(cmd, "bleScanStop") == 0) {
@@ -810,6 +833,8 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
         _discoveryRequested.store(false);
         BleSensor::stopDiscovery();
         LOG_INFO("BLE discovery stop requested");
+        _stateRev.fetch_add(1, std::memory_order_acq_rel);
+        pushState(httpd_req_to_sockfd(req));
 #endif
 
     } else if (strcmp(cmd, "wifi") == 0) {
@@ -1046,9 +1071,13 @@ static void webAppendRangeState(char* buf, size_t cap, int* n, int* want) {
 }
 // ── range-state:end
 
-void WebUI::pushState() {
-    if (!_ws.hasClients()) return; // main never reads httpd session storage
+void WebUI::pushState(int directFd) {
+    if (directFd < 0 && !_ws.hasClients()) return; // main never reads httpd session storage
 
+    // Sample stateRev before reading settings/state: any main-task snapshot
+    // racing an httpd write that hasn't bumped _stateRev yet carries an older
+    // revision, so browsers reject it once the direct post-write frame arrives.
+    const uint32_t stateRev = _stateRev.load(std::memory_order_acquire);
     const CN105State st = _ctrl->getEffectiveState();
     const DeviceSettings &cfg = settings.get();
 
@@ -1069,16 +1098,16 @@ void WebUI::pushState() {
     //
     // bufSz is derived, not guessed. Worst case over today's fields, taking
     // every escaped string at the length jsonEscape can actually emit
-    // (dstLen - 2): header 475 (31-char deviceName + 32-char SSID, both fully
-    // escaped, plus roomMembers) + 58 outsideTemp/errorCode/runtime
+    // (dstLen - 2): header 497 (31-char deviceName + 32-char SSID, both fully
+    // escaped, plus stateRev + roomMembers) + 58 outsideTemp/errorCode/runtime
     // + 183 heap/health + 108 night gate + 387 remote/dial
     // (escaped model + fw) + 304 remoteDials (four bonded dials) + 470
     // config + HomeKit (setup code + URI) + 195 room/Link + 215 blend +
     // roomOffs + 278 legacy BLE + 928 for four bleSensors[] entries with
-    // 48-char escaped names + 1 closing brace = 3602 B. The complete ranges,
+    // 48-char escaped names + 1 closing brace = 3624 B. The complete ranges,
     // saved preferences/band/owner, Auto setpoint mode, three detection
     // references and target status add at most 1186 B (bounded enum strings
-    // and half-degree endpoints). 3602 + 1186 = 4788 B; 5120 leaves 332 B of
+    // and half-degree endpoints). 3624 + 1186 = 4810 B; 5120 leaves 310 B of
     // headroom. Whole sections still roll back atomically if future fields
     // exceed that budget.
     constexpr size_t bufSz = 5120;
@@ -1089,6 +1118,7 @@ void WebUI::pushState() {
     if (!buf) return;
     int n = snprintf(buf, bufSz,
         "{\"type\":\"state\""
+        ",\"stateRev\":%lu"
         ",\"power\":%s"
         ",\"mode\":\"%s\""
         ",\"target\":%.1f"
@@ -1111,6 +1141,7 @@ void WebUI::pushState() {
         // read-modify-writes roomMembers, so a frame that dropped it would
         // have the browser toggle a bit into a map it can no longer see.
         ",\"roomMembers\":%u",
+        (unsigned long)stateRev,
         st.power ? "true" : "false",
         modeToWebStr(st.mode),
         st.targetTemp,
@@ -1457,7 +1488,7 @@ void WebUI::pushState() {
             (unsigned long)staleMs,
             BleSensor::getAddr(),
             (bleB >= 0 && bleB <= BLE_BATT_LOW_PCT) ? "true" : "false",
-            BleSensor::isDiscovering() ? "true" : "false",
+            ((BleSensor::isDiscovering() && !BleSensor::isDiscoveryStopping()) || _discoveryRequested.load()) ? "true" : "false",
             (unsigned long)(BleSensor::discoveryElapsedMs() / 1000),
             sType ? "\"" : "", sType ? sType : "null", sType ? "\"" : ""
         );
@@ -1527,7 +1558,8 @@ void WebUI::pushState() {
         }
     }
 
-    broadcastWs(buf, WebWsTransport::Kind::State);
+    if (directFd >= 0) sendWsText(directFd, buf);
+    _ws.publish(buf, WebWsTransport::Kind::State, directFd, stateRev);
     free(buf);
 }
 
