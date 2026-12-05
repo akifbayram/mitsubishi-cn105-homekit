@@ -522,9 +522,10 @@ extern "C" void app_main(void)
             lastWebLoop = now;
         }
 
-        // ── BLE keepalive — 1 Hz ────────────────────────────────────────
+        // ── BLE + Link + RoomAvg keepalive — 1 Hz (or immediately after a room-source config edit)
+        const bool roomSync = networkReady && webUIStarted && webUI.consumeRoomSyncRequested();
 #ifdef BLE_ENABLE
-        if (networkReady && now - lastBleLoop >= 1000) {
+        if (networkReady && (roomSync || now - lastBleLoop >= 1000)) {
             BleSensor::loop(cn105);
             lastBleLoop = now;
         }
@@ -532,12 +533,13 @@ extern "C" void app_main(void)
 
         // ── Link-sensor keepalive — 1 Hz (not BLE-gated: a build without BLE
         //    still supports a dial-sourced room temperature) ────────────────
-        if (networkReady && now - lastLinkSensorLoop >= 1000) {
+        if (networkReady && (roomSync || now - lastLinkSensorLoop >= 1000)) {
             LinkSensor::loop(cn105);
             // Average-mode blend, after both source loops so it sees this
             // tick's readings.
             RoomAvg::loop(cn105);
             lastLinkSensorLoop = now;
+            if (roomSync) webUI.pushStateNow();
             // First remote write since boot: remember it for good, so later
             // boots may clear a value this device left in the pump.
             if (!settings.get().remoteEverFed && cn105.remoteWrittenSinceBoot()) {

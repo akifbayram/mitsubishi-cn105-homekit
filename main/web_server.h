@@ -15,11 +15,17 @@ public:
     void broadcastLog(const char *msg, size_t len); // Send log line to WS client
     void setAPMode(bool active);        // Toggle AP mode flag (controls page routing)
     bool isAPMode() const { return _apMode; }
+    // Main loop polls this to run RoomAvg/BleSensor/LinkSensor immediately after
+    // a room-source config write instead of waiting up to 1 s for the next tick.
+    bool consumeRoomSyncRequested() { return _roomSyncRequested.exchange(false); }
+    void pushStateNow() { pushState(); }
 
 private:
     httpd_handle_t   _server = NULL;
     CN105Controller *_ctrl   = nullptr;
     uint32_t _lastStatePush  = 0;
+    std::atomic<uint32_t> _stateRev{1};           // bumped after every WS state/config write
+    std::atomic<bool> _roomSyncRequested{false};  // HTTPD -> main: re-run room blend promptly
     std::atomic<bool> _discoveryRequested{false}; // HTTPD -> main command
     std::atomic<bool> _discoveryResync{false};    // HTTPD -> main: a client joined mid-scan
     bool _discoveryPushPending = false; // main-owned admission retries
@@ -57,7 +63,7 @@ private:
     // ── WebSocket message handling ──────────────────────────────────────────
     void handleWsMessage(httpd_req_t *req, const char *msg);
     void sendDeviceInfo(int fd);        // one-shot identity/diagnostics frame on WS connect
-    void pushState();
+    void pushState(int directFd = -1);
     bool pushDiscoveryResults(bool done);
     void sendWsText(int fd, const char *text);
     bool broadcastWs(const char *text, WebWsTransport::Kind kind = WebWsTransport::Kind::Log);

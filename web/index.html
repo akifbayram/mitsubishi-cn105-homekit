@@ -1531,7 +1531,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   var logBox=$('logBox');
   var dualTemp=$('dualTemp'), sliderRow=$('sliderRow');
   var heatSlider=$('heatSlider'), coolSlider=$('coolSlider');
-  var dualLocked=false;
+  var dualLocked=false, dualDragging=false, dualLockTimer=null;
   var hkDot=$('hkDot');
   var hkControllersEl=$('hkControllers'), hkSetupCodeEl=$('hkSetupCode');
   var qrCanvas=$('qrCanvas');
@@ -1950,6 +1950,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       lastConnectedAt=Date.now();
       setConnState('connected');
       endRestarting();
+      if(typeof resetStateSync==='function') resetStateSync();
       if(reconnTimer){clearTimeout(reconnTimer);reconnTimer=null}
       reconnDelay=0;
       fwBack(true);                               // no-op unless an install is out
@@ -2017,10 +2018,54 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
 
   function wsReady(){return ws&&ws.readyState===1}
 
+  // ── state-sync:start
+  // Monotonic state revision + per-control pending-ack holds. The firmware
+  // bumps stateRev after each WS write and sends the resulting state frame
+  // directly before any reply, so stale in-flight 1 Hz frames are dropped
+  // (s.stateRev < lastStateRev) and optimistic controls stay held until the
+  // ack stateRev arrives (or the 3 s safety deadline expires).
+  var lastStateRev=0,pendingSeq=0,pendingSeqUntil=0,pendingKeys={};
+  function resetStateSync(){lastStateRev=0;pendingSeq=0;pendingSeqUntil=0;pendingKeys={};}
+  function notePendingWrite(cmd){
+    if(lastStateRev<=0) return;
+    if(cmd==='set'||cmd==='config'||cmd==='bleScan'||cmd==='bleScanStop'){
+      var now=Date.now();
+      if(now>pendingSeqUntil) pendingSeq=lastStateRev;
+      pendingSeq=Math.max(pendingSeq,lastStateRev)+1;
+      pendingSeqUntil=now+3000;
+    }
+  }
+  function holdKey(key,ms){
+    if(lastStateRev<=0) return;
+    pendingKeys[key]={need:pendingSeq,until:Date.now()+(ms||3000)};
+  }
+  function keyHeld(key,s){
+    var p=pendingKeys[key];
+    if(!p) return false;
+    var now=Date.now();
+    if(now>p.until||(s&&s.stateRev!=null&&s.stateRev>=p.need)){
+      delete pendingKeys[key];
+      if(now>pendingSeqUntil) pendingSeq=lastStateRev;
+      return false;
+    }
+    return true;
+  }
+  function acceptStateRev(s){
+    if(!s||s.stateRev==null) return true;
+    if(s.stateRev<lastStateRev) return false;
+    if(s.stateRev>lastStateRev) lastStateRev=s.stateRev;
+    return true;
+  }
+  // ── state-sync:end
+
   // Returns true when the message was actually sent. Callers that mutate the
   // UI optimistically must check this so they don't show false success.
   function send(obj){
-    if(wsReady()){ws.send(JSON.stringify(obj));return true}
+    if(wsReady()){
+      notePendingWrite(obj&&obj.cmd);
+      ws.send(JSON.stringify(obj));
+      return true;
+    }
     return false;
   }
 
@@ -2080,7 +2125,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   // Driven by room-vs-band (the command we send), not the unit's laggy autoSubMode.
   function updateAutoHeadline(s){
     if(s.heatThresh==null||s.coolThresh==null) return;
-    if(dualLocked){ autoHeadlineRange(); return; }  // user is adjusting the band
+    if(dualLocked||dualDragging){ autoHeadlineRange(); return; }  // user is adjusting the band
     var lbl=$('setLbl');
     // The wall controller / IR remote set the Auto setpoint last: the firmware
     // is not steering, so show the unit's own setpoint rather than the band's.
@@ -2197,7 +2242,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       dualTemp.classList.remove('hidden');
       sliderRow.style.display='none';
       $('targetWrap').style.display='none';
-      if(!dualLocked&&s.heatThresh!=null&&s.coolThresh!=null){
+      if(!dualLocked&&!dualDragging&&!keyHeld('dual',s)&&s.heatThresh!=null&&s.coolThresh!=null){
         setSliderC(heatSlider,s.heatThresh);
         setSliderC(coolSlider,s.coolThresh);
       }
@@ -2616,12 +2661,12 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       clearDirty(offId);if(nameId)clearDirty(nameId);
     }
     var o=offTenths(s,m.bit);
-    applyFromDevice(offId,(Math.round(o/10*deltaScale()*10)/10).toFixed(1));
+    applyFromDevice(offId,(Math.round(o/10*deltaScale()*10)/10).toFixed(1),s);
     // With an offset set, show its effect on the live reading; otherwise say what it does.
     $('roomOffNote'+m.bit).textContent=o&&m.temp!=null
       ?fmtReadingTemp(m.temp)+'° reads as '+fmtReadingTemp(adjTemp(s,m))+'°':'Added to each reading';
     if(!nameId)return;
-    applyFromDevice(nameId,m.name);
+    applyFromDevice(nameId,m.name,s);
     var a=Math.abs(m.rssi||0),str=a<=55?4:a<=67?3:a<=80?2:1;
     setHtml($('roomSig'+m.idx),m.rssi&&!m.off
       ?'<span class="signal-bars" data-strength="'+str+'" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'+
@@ -2679,9 +2724,9 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   function markDirty(id){fieldDirty[id]=true}
   window.markDirty=markDirty;   // offset inputs are built as HTML strings with inline oninput
   function clearDirty(id){fieldDirty[id]=false}
-  function applyFromDevice(id,value){
+  function applyFromDevice(id,value,s){
     var el=$(id);
-    if(!el||fieldDirty[id]||el.matches(':focus')) return;   // user owns it
+    if(!el||fieldDirty[id]||keyHeld('field:'+id,s)||el.matches(':focus')) return;   // user owns it
     var v=(value==null)?'':String(value);
     if(el.value!==v) el.value=v;
   }
@@ -2714,8 +2759,39 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     return out;
   }
   // ── state-merge:end
+  function clearClimateLock(){
+    lastCmdTime=0;
+    dualLocked=false;
+    dualDragging=false;
+    if(dualLockTimer){clearTimeout(dualLockTimer);dualLockTimer=null;}
+    delete pendingKeys.dual;
+    if(lastState) onState(lastState);
+  }
   function onState(s){
+    if(!acceptStateRev(s)) return;
+    var prev=lastState;
     s=mergeState(lastState,s);
+    // While an optimistic Room Sensor or Bluetooth-enable write is awaiting
+    // its stateRev ack, preserve those edited fields over any in-flight 1 Hz
+    // push so both the DOM and rapid read-modify-write taps stay coherent.
+    if(prev){
+      var holdRoom=keyHeld('room',s), holdBleEn=keyHeld('bleEn',s), holdVane=keyHeld('vaneSw',s);
+      if(holdRoom||holdBleEn||holdVane){
+        s=Object.assign({},s);
+        if(holdRoom){
+          if(prev.roomMode!==undefined) s.roomMode=prev.roomMode;
+          if(prev.roomSingle!==undefined) s.roomSingle=prev.roomSingle;
+          if(prev.roomMembers!==undefined) s.roomMembers=prev.roomMembers;
+          if(Array.isArray(prev.roomOffs)) s.roomOffs=prev.roomOffs.slice();
+        }
+        if(holdBleEn&&prev.bleEnabled!==undefined) s.bleEnabled=prev.bleEnabled;
+        if(holdVane){
+          ['vaneSwitch','vaneOnV','vaneOnW','vaneOffV','vaneOffW'].forEach(function(k){
+            if(prev[k]!==undefined) s[k]=prev[k];
+          });
+        }
+      }
+    }
     lastState=s;   // retained for diagnostics copy + event timestamps
     renderRangeSettings(s);
     renderRangeStatus(s);
@@ -2769,7 +2845,8 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     stageVal.textContent=s.stage&&s.stage!='idle'?s.stage:'--';
     subModeVal.textContent=s.subMode&&s.subMode!='normal'?s.subMode:'--';
 
-    if(s.mode==='auto'&&s.autoSubMode&&s.autoSubMode!=='off'){
+    var effAutoMode = locked ? state.mode : s.mode;
+    if(effAutoMode==='auto'&&s.autoSubMode&&s.autoSubMode!=='off'){
       compText.textContent=(s.operating?'On':'Off')+' · '+s.autoSubMode;
     }
 
@@ -2801,7 +2878,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
 
       // Timeout governs both remote feeds (BLE + Link) — rides the card, not
       // the BLE chrome.
-      applyFromDevice('bleTimeoutInput',String(Math.round((s.bleTimeout||600)/6)/10));
+      applyFromDevice('bleTimeoutInput',String(Math.round((s.bleTimeout||600)/6)/10),s);
 
       // BLE-specific chrome: enable toggle + Add Sensor (absent on BLE-off builds)
       var hasBle=s.bleEnabled!==undefined;
@@ -2811,7 +2888,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       // With Bluetooth off the control stays and says why it is unavailable.
       $('bleAddWrap').style.display=hasBle?'':'none';
       var listFull=(s.bleSensors||[]).length>=MAX_BLE_SENSORS;
-      applyBleScanView(bleScanView(bleOn&&!!s.bleDiscovering,s.bleScanSec||0,listFull,!bleOn));
+      if(!keyHeld('bleScan',s)) applyBleScanView(bleScanView(bleOn&&!!s.bleDiscovering,s.bleScanSec||0,listFull,!bleOn));
       var noAdd=listFull||!bleOn;
       $('bleManualToggle').style.display=noAdd?'none':'';
       if(noAdd)$('bleManualWrap').style.display='none';
@@ -2877,7 +2954,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     // rather than this browser. A change re-renders from the list in hand
     // (only on change: this runs every push, and an open menu would lose its
     // focus); it never fetches.
-    if(s.betaChannel!==undefined){
+    if(s.betaChannel!==undefined&&!keyHeld('beta',s)){
       $('fwBetaToggle').checked=!!s.betaChannel;
       if(!!s.betaChannel!==betaChannel){betaChannel=!!s.betaChannel;renderFw()}
     }
@@ -2886,7 +2963,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       $('devName').textContent=s.deviceName;
       document.title=s.deviceName;
     }
-    if(s.logLevel!=null) setActive('logLevelGrp',String(s.logLevel));
+    if(s.logLevel!=null&&!keyHeld('logLevel',s)) setActive('logLevelGrp',String(s.logLevel));
     if(!settingsDirty){
       if(s.deviceName&&!$('cfgDeviceName').matches(':focus')) $('cfgDeviceName').value=s.deviceName;
       if(s.pollInterval!=null&&!$('cfgPoll').matches(':focus')) $('cfgPoll').value=s.pollInterval;
@@ -2895,12 +2972,12 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       if(s.cn105Baud!=null) setActive('baudGrp',String(s.cn105Baud));
       if(s.modeMask!=null) applyCapMask(s.modeMask);
     }
-    if(s.nightLat!=null&&!$('cfgNightLat').matches(':focus')) $('cfgNightLat').value=s.nightLat;
-    if(s.nightLon!=null&&!$('cfgNightLon').matches(':focus')) $('cfgNightLon').value=s.nightLon;
+    if('nightLat' in s) applyFromDevice('cfgNightLat',s.nightLat,s);
+    if('nightLon' in s) applyFromDevice('cfgNightLon',s.nightLon,s);
     syncNightTune();
-    if(s.nightDuskOff!=null&&!$('cfgNightDusk').matches(':focus')) $('cfgNightDusk').value=s.nightDuskOff;
-    if(s.nightDawnOff!=null&&!$('cfgNightDawn').matches(':focus')) $('cfgNightDawn').value=s.nightDawnOff;
-    if(s.nightCeil!=null&&!$('cfgNightCeil').matches(':focus')) $('cfgNightCeil').value=s.nightCeil;
+    if(s.nightDuskOff!=null) applyFromDevice('cfgNightDusk',s.nightDuskOff,s);
+    if(s.nightDawnOff!=null) applyFromDevice('cfgNightDawn',s.nightDawnOff,s);
+    if(s.nightCeil!=null) applyFromDevice('cfgNightCeil',s.nightCeil,s);
     if(s.vaneConfig!=null){
       $('vaneSection').style.display=s.vaneConfig>=1?'':'none';
       $('wideVaneSection').style.display=s.vaneConfig>=2?'':'none';
@@ -2908,7 +2985,8 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     renderVaneSwitch(s);
     renderHkServices(s);
     if(s.modeMask!=null){
-      applyModeVisibility(s.modeMask, s.power?s.mode:null);
+      var effMode = locked ? (state.power ? state.mode : null) : (s.power ? s.mode : null);
+      applyModeVisibility(s.modeMask, effMode);
     }
     renderRestartBar(s);
 
@@ -3344,14 +3422,18 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   $('bleTimeoutInput').addEventListener('change',function(){
     var t=Math.round(parseFloat(this.value)*60);
     if(isNaN(t)||t<30||t>3600){showToast('Enter 0.5 to 60 minutes',true);return}
-    if(send({cmd:'config',bleTimeout:t}))clearDirty('bleTimeoutInput');
+    if(send({cmd:'config',bleTimeout:t})){holdKey('field:bleTimeoutInput');clearDirty('bleTimeoutInput');}
     else showToast('Not connected — change not sent',true);
   });
   window.toggleBleEnabled=function(){
-    if(!send({cmd:'config',bleEnabled:$('bleEnableToggle').checked})){
-      $('bleEnableToggle').checked=!$('bleEnableToggle').checked;
+    var on=$('bleEnableToggle').checked;
+    if(!send({cmd:'config',bleEnabled:on})){
+      $('bleEnableToggle').checked=!on;
       showToast('Not connected — change not sent',true);
+      return;
     }
+    holdKey('bleEn');
+    if(lastState){lastState.bleEnabled=on;renderRoomCard(lastState);}
   };
   // ── room-writes:start
   // The three tap handlers below are extracted and tested by test/web_state/;
@@ -3362,11 +3444,13 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   window.setRoomMode=function(mode){
     if(!lastState||lastState.roomMode===mode) return;
     if(!send({cmd:'config',roomMode:mode})){showToast('Not connected — change not sent',true);return}
+    if(typeof holdKey==='function') holdKey('room');
     lastState.roomMode=mode;renderRoomCard(lastState);
   };
   window.selectRoomSingle=function(bit){
     if(!lastState||lastState.roomSingle===bit) return;
     if(!send({cmd:'config',roomSingle:bit})){showToast('Not connected — change not sent',true);return}
+    if(typeof holdKey==='function') holdKey('room');
     lastState.roomSingle=bit;renderRoomCard(lastState);
   };
   window.toggleRoomMember=function(bit){
@@ -3376,6 +3460,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(!lastState||lastState.roomMembers==null){showToast('Sensor list not loaded — try again',true);return}
     var m=lastState.roomMembers^(1<<bit);
     if(!send({cmd:'config',roomMembers:m})){showToast('Not connected — change not sent',true);return}
+    if(typeof holdKey==='function') holdKey('room');
     // Never leave an empty average silently — say what it means.
     if(m===0)showToast('No sensors checked — using the built-in sensor');
     lastState.roomMembers=m;renderRoomCard(lastState);
@@ -3387,7 +3472,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(isNaN(v)){clearDirty(id);return}
     v/=deltaScale();                                // stored in tenths °C
     var t=Math.max(-99,Math.min(99,Math.round(v*10)));
-    if(send({cmd:'config',roomOffIdx:bit,roomOffVal:t}))clearDirty(id);
+    if(send({cmd:'config',roomOffIdx:bit,roomOffVal:t})){holdKey('field:'+id);clearDirty(id);}
     else showToast('Not connected — change not sent',true);
   };
   // The +/− buttons beside the offset field (nextOffsetTenths has the why).
@@ -3395,6 +3480,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(!lastState||!lastState.roomOffs){showToast('Sensor list not loaded — try again',true);return}
     var t=nextOffsetTenths(offTenths(lastState,bit),dir);
     if(!send({cmd:'config',roomOffIdx:bit,roomOffVal:t})){showToast('Not connected — change not sent',true);return}
+    holdKey('room');
     clearDirty('roomOff'+bit);
     lastState.roomOffs[bit]=t;renderRoomCard(lastState);
   };
@@ -3406,7 +3492,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     var id='roomName'+idx,el=$(id);if(!el)return;
     var nm=el.value.trim().slice(0,23);
     if(!nm){clearDirty(id);return}   // an empty name is not a rename; the device's name returns
-    if(send({cmd:'config',bleRenIdx:idx,bleRenName:nm}))clearDirty(id);
+    if(send({cmd:'config',bleRenIdx:idx,bleRenName:nm})){holdKey('field:'+id);clearDirty(id);}
     else showToast('Not connected — change not sent',true);
   };
   // Removal is confirmed in the row's editor, by name.
@@ -3456,7 +3542,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   // list away. A finished scan used to leave its results on screen for good.
   window.closeBleScan=function(){
     if($('bleAddBtn').classList.contains('scanning')){
-      send({cmd:'bleScanStop'});
+      if(send({cmd:'bleScanStop'})) holdKey('bleScan');
       applyBleScanView(bleScanView(false,0,bleListFull()));
     }
     hideBleScanResults();
@@ -3466,14 +3552,14 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(!ensureConnected()) return;
     if($('bleAddBtn').classList.contains('scanning')){   // the button is Stop while a scan runs
       hideBleScanResults();
-      send({cmd:'bleScanStop'});
+      if(send({cmd:'bleScanStop'})) holdKey('bleScan');
       applyBleScanView(bleScanView(false,0,bleListFull()));
       return;
     }
     applyBleScanView(bleScanView(true,0,false));
     bleScanPicked=false;
     closeBleScanList();
-    send({cmd:'bleScan'});
+    if(send({cmd:'bleScan'})) holdKey('bleScan');
   };
   function onBleScanResults(msg){
     if(msg.done) applyBleScanView(bleScanView(false,0,bleListFull()));
@@ -3555,6 +3641,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     // field as soon as the list carries it (openAddedSensor).
     // The firmware ends the scan on the add, so the control resets right away.
     if(!send({cmd:'config',bleAddMac:addr})){showToast('Not connected — change not sent',true);return}
+    holdKey('bleScan');
     noteAddedSensor(addr);
     applyBleScanView(bleScanView(false,0,false));
     showBleToast('Sensor added: '+addr);
@@ -3714,33 +3801,49 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     targetTemp.textContent=fmtTemp(state.target);
   }
 
+  function endAllDrags(){sliderDragging=false;dualDragging=false;}
+  ['pointerup','pointercancel','touchend','touchcancel'].forEach(function(ev){
+    window.addEventListener(ev,endAllDrags);
+  });
+  tempSlider.addEventListener('blur',function(){sliderDragging=false;});
+  heatSlider.addEventListener('blur',function(){dualDragging=false;});
+  coolSlider.addEventListener('blur',function(){dualDragging=false;});
+  function armDualLock(){
+    dualLocked=true;
+    if(dualLockTimer) clearTimeout(dualLockTimer);
+    dualLockTimer=setTimeout(function(){dualLocked=false;dualLockTimer=null;},2000);
+  }
   heatSlider.oninput=function(){
+    dualDragging=true;
     clampHeatBelowCool();
     renderBand();
     autoHeadlineRange();
   };
   heatSlider.onchange=function(){
+    dualDragging=false;
     if(!wsReady()){showToast('Not connected — change not sent',true);syncDualFromState();return}
     clampHeatBelowCool();
-    dualLocked=true;
+    armDualLock();
     var raw=parseFloat(heatSlider.value);
     heatSlider.selectedC=raw;
-    send({cmd:'set',heatThresh:raw});
-    setTimeout(function(){dualLocked=false},2000);
+    state.heatThresh=raw;
+    if(send({cmd:'set',heatThresh:raw})) holdKey('dual');
   };
   coolSlider.oninput=function(){
+    dualDragging=true;
     clampCoolAboveHeat();
     renderBand();
     autoHeadlineRange();
   };
   coolSlider.onchange=function(){
+    dualDragging=false;
     if(!wsReady()){showToast('Not connected — change not sent',true);syncDualFromState();return}
     clampCoolAboveHeat();
-    dualLocked=true;
+    armDualLock();
     var raw=parseFloat(coolSlider.value);
     coolSlider.selectedC=raw;
-    send({cmd:'set',coolThresh:raw});
-    setTimeout(function(){dualLocked=false},2000);
+    state.coolThresh=raw;
+    if(send({cmd:'set',coolThresh:raw})) holdKey('dual');
   };
 
   // Re-sync the heat/cool threshold sliders from the last confirmed state.
@@ -3770,32 +3873,51 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     var laStr=$('cfgNightLat').value.trim(), loStr=$('cfgNightLon').value.trim();
     if(laStr===''&&loStr===''){
       // Both empty: explicit clear, honoring the caption's "clear the coordinates".
-      send({cmd:'set',nightLocClear:1});
-      showToast('Location cleared');
+      if(send({cmd:'set',nightLocClear:1})){
+        holdKey('field:cfgNightLat');holdKey('field:cfgNightLon');
+        clearDirty('cfgNightLat');clearDirty('cfgNightLon');
+        showToast('Location cleared');
+      }
       return;
     }
     var la=parseFloat(laStr), lo=parseFloat(loStr);
-    if(isNaN(la)||isNaN(lo)) return;   // one field filled, one not — incomplete, not a clear
-    send({cmd:'set',nightLat:la,nightLon:lo});
-    showToast('Location saved');
+    if(isNaN(la)||isNaN(lo)) return;   // one field filled, one not — keep dirty so 1 Hz pushes don't refill
+    if(send({cmd:'set',nightLat:la,nightLon:lo})){
+      holdKey('field:cfgNightLat');holdKey('field:cfgNightLon');
+      clearDirty('cfgNightLat');clearDirty('cfgNightLon');
+      showToast('Location saved');
+    }
   }
+  ['cfgNightLat','cfgNightLon','cfgNightDusk','cfgNightDawn','cfgNightCeil'].forEach(function(id){
+    $(id).addEventListener('input',function(){markDirty(id)});
+  });
   $('cfgNightLat').onchange=sendNightLoc;
   $('cfgNightLon').onchange=sendNightLoc;
   function sendNightOff(){
     if(!wsReady()){showToast('Not connected — change not sent',true);return}
     var du=parseInt($('cfgNightDusk').value,10), da=parseInt($('cfgNightDawn').value,10);
-    if(isNaN(du)||isNaN(da))return;
-    send({cmd:'set',nightDuskOff:du,nightDawnOff:da});
-    showToast('Night offsets saved');
+    if(isNaN(du)||isNaN(da)){
+      if(isNaN(du)) clearDirty('cfgNightDusk');
+      if(isNaN(da)) clearDirty('cfgNightDawn');
+      return;
+    }
+    if(send({cmd:'set',nightDuskOff:du,nightDawnOff:da})){
+      holdKey('field:cfgNightDusk');holdKey('field:cfgNightDawn');
+      clearDirty('cfgNightDusk');clearDirty('cfgNightDawn');
+      showToast('Night offsets saved');
+    }
   }
   $('cfgNightDusk').onchange=sendNightOff;
   $('cfgNightDawn').onchange=sendNightOff;
   $('cfgNightCeil').onchange=function(){
     if(!wsReady()){showToast('Not connected — change not sent',true);return}
     var v=parseInt($('cfgNightCeil').value,10);
-    if(isNaN(v))return;
-    send({cmd:'set',nightCeil:v});
-    showToast('Night brightness saved');
+    if(isNaN(v)){clearDirty('cfgNightCeil');return;}
+    if(send({cmd:'set',nightCeil:v})){
+      holdKey('field:cfgNightCeil');
+      clearDirty('cfgNightCeil');
+      showToast('Night brightness saved');
+    }
   };
   // Nearest-city picker: IANA zones are city-named, and tzdata's zone1970.tab
   // carries a coordinate per zone (public domain) — city-level accuracy,
@@ -3894,7 +4016,9 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(!send({cmd:'config',logLevel:parseInt(v)})){
       setActive('logLevelGrp',prev);
       showToast('Not connected — log level unchanged',true);
+      return;
     }
+    holdKey('logLevel');
   };
   // ── range-settings:start
   // Settings › Modes: one list for the capability mask and the setpoint ranges.
@@ -3964,7 +4088,10 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   }
   function onRangeResult(msg){
     if(!rangePending||msg.requestId!==rangePending.id){
-      if(msg.requestId==null&&!msg.ok) showToast(msg.msg||'Change rejected',true);
+      if(msg.requestId==null&&!msg.ok){
+        if(typeof clearClimateLock==='function') clearClimateLock();
+        showToast(msg.msg||'Change rejected',true);
+      }
       return;
     }
     var pending=rangePending;rangePending=null;
@@ -4637,6 +4764,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   }
   function renderVaneSwitch(s){
     if(s.vaneConfig==null||s.vaneSwitch==null) return;
+    if(keyHeld('vaneSw',s)) return;
     var has=s.vaneConfig>=1,wide=s.vaneConfig>=2;
     $('vaneSwitchBlock').style.display=has?'':'none';
     if(!has) return;
@@ -4670,9 +4798,11 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   function renderHkServices(s){
     if(s.hkHidden==null) return;
     $('hkServicesBlock').style.display='';
-    document.querySelectorAll('[data-hk-svc]').forEach(function(t){
-      t.checked=!(s.hkHidden&Number(t.getAttribute('data-hk-svc')));
-    });
+    if(!keyHeld('hkSvc',s)){
+      document.querySelectorAll('[data-hk-svc]').forEach(function(t){
+        t.checked=!(s.hkHidden&Number(t.getAttribute('data-hk-svc')));
+      });
+    }
     if(s.modeMask!=null){
       $('hkSvcFanModeRow').classList.toggle('hidden',!(s.modeMask&CAP_BITS.fan));
       $('hkSvcDryRow').classList.toggle('hidden',!(s.modeMask&CAP_BITS.dry));
@@ -4713,7 +4843,8 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     document.querySelectorAll('[data-hk-svc]').forEach(function(x){
       if(!x.checked) hidden|=Number(x.getAttribute('data-hk-svc'));
     });
-    if(!send({cmd:'config',hkHidden:hidden})) t.checked=!t.checked;
+    if(!send({cmd:'config',hkHidden:hidden})){t.checked=!t.checked;return;}
+    holdKey('hkSvc');
   };
   window.pickVanePreset=function(b){
     var grp=b.parentNode.id,cfg={cmd:'config'},key=null;
@@ -4723,11 +4854,13 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     var s=lastState;
     if(s&&s.vaneSwitch){var next=Object.assign({},s);next[key]=cfg[key];
       if(vanePresetsEqual(next)){showToast('The On and Off presets must differ',true);return;}}
-    if(send(cfg)) setActive(grp,cfg[key]);
+    if(send(cfg)){holdKey('vaneSw');if(lastState)lastState[key]=cfg[key];setActive(grp,cfg[key]);}
   };
   window.toggleVaneSwitch=function(){
     var on=$('vaneSwitchToggle').checked;
-    if(!send({cmd:'config',vaneSwitch:on})) $('vaneSwitchToggle').checked=!on;
+    if(!send({cmd:'config',vaneSwitch:on})){$('vaneSwitchToggle').checked=!on;return;}
+    holdKey('vaneSw');
+    if(lastState) lastState.vaneSwitch=on;
   };
 
   window.toggleBetaChannel=function(){
@@ -4736,6 +4869,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       $('fwBetaToggle').checked=!on;
       return;
     }
+    holdKey('beta');
     betaChannel=on;
     renderFw();
   };
