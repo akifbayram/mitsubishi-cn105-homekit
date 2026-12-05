@@ -119,8 +119,8 @@ int main() {
     WebUI ui;
     REQUIRE(ui._ws.start(reinterpret_cast<void *>(1)));
     onHttpd([&]{ui._ws.connected(42);});
-    std::string state(4000,'S');
-    auto mainLoop=std::async(std::launch::async,[&]{ui.broadcastWs(state.c_str(),WebWsTransport::Kind::State);});
+    std::string state(4800,'S');
+    auto mainLoop=std::async(std::launch::async,[&]{REQUIRE(ui.broadcastWs(state.c_str(),WebWsTransport::Kind::State));});
     REQUIRE(mainLoop.wait_for(100ms)==std::future_status::ready);
     mainLoop.get();
     waitFor([]{return sendCalls.load()==1;}); // prove the real send is stalled
@@ -164,6 +164,39 @@ int main() {
     onHttpd([&]{ui._ws.connected(43); ui.sendWsText(43,"reply before reboot");});
     {std::lock_guard<std::mutex> lock(gateMutex); REQUIRE(deliveries.back().second=="reply before reboot");}
     std::puts("PASS: failed client retired; command replies finish on handler before reboot");
+
+    // excludeFd skips duplicate alloc/send for the direct-replied sole client,
+    // while still evicting an older queued state snapshot; and an older stateRev
+    // cannot evict a newer queued state snapshot meant for another client.
+    {
+        const int beforeExcl = sendCalls.load();
+        REQUIRE(ui._ws.publish("sole-direct-skip", WebWsTransport::Kind::State, 43, 10));
+        {std::lock_guard<std::mutex> lock(heapMutex); REQUIRE(payloadBytes == 0);}
+        REQUIRE(sendCalls.load() == beforeExcl);
+        // Connect a second client (fd 44); block fd 44 so queued state stays in _pending.
+        onHttpd([&]{ui._ws.connected(44);});
+        blockFd = 44;
+        {std::lock_guard<std::mutex> lock(gateMutex); releaseSend = false;}
+        // Occupy delivery on fd 44 with a log frame (fd 43 sends first, then fd 44 blocks).
+        REQUIRE(ui._ws.publish("blocker", WebWsTransport::Kind::Log));
+        waitFor([&]{return sendCalls.load() == beforeExcl + 2;});
+        REQUIRE(ui._ws.publish("newer-rev-12", WebWsTransport::Kind::State, 43, 12));
+        REQUIRE(ui._ws.publish("stale-rev-11", WebWsTransport::Kind::State, -1, 11));
+        {std::lock_guard<std::mutex> lock(gateMutex); releaseSend = true;}
+        gateCv.notify_all();
+        waitFor([]{std::lock_guard<std::mutex> lock(heapMutex); return payloadBytes == 0;});
+        {std::lock_guard<std::mutex> lock(gateMutex);
+         bool gotNewer44 = false, gotStale = false, gotNewer43 = false;
+         for (const auto &d : deliveries) {
+             if (d.first == 44 && d.second == "newer-rev-12") gotNewer44 = true;
+             if (d.first == 43 && d.second == "newer-rev-12") gotNewer43 = true;
+             if (d.second == "stale-rev-11") gotStale = true;
+         }
+         REQUIRE(gotNewer44 && !gotNewer43 && !gotStale);}
+        onHttpd([&]{ui._ws.disconnected(44);});
+        blockFd = -1;
+        std::puts("PASS: excludeFd avoids duplicate direct sends; stale stateRev cannot evict newer state");
+    }
 
     failAllocation=true;
     REQUIRE(!ui._ws.publish("allocation failure",WebWsTransport::Kind::State));

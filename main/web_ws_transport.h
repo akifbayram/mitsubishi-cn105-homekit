@@ -13,8 +13,8 @@
 class WebWsTransport {
 public:
     enum class Kind { State, Discovery, Log };
-    static constexpr size_t MAX_FRAME = 4112; // includes pushState's closing reserve
-    static constexpr size_t MAX_BYTES = 8192; // queued AND in-flight payloads
+    static constexpr size_t MAX_FRAME = 5136; // matches pushState's bufSz + closing reserve
+    static constexpr size_t MAX_BYTES = 10240; // queued AND in-flight payloads (5 KB state + discovery/logs)
     static constexpr size_t MAX_PENDING = 8;
     static constexpr size_t MAX_CLIENTS = 7;
 
@@ -26,7 +26,10 @@ public:
     void stop();
     void release();
     bool hasClients();
-    bool publish(const char *text, Kind kind);
+    // excludeFd skips a client that already received this frame synchronously
+    // on httpd. For Kind::State, stateRev > 0 prevents an older snapshot from
+    // evicting a newer queued state snapshot.
+    bool publish(const char *text, Kind kind, int excludeFd = -1, uint32_t stateRev = 0);
 
     // These three methods run on httpd only. No fd is retained without its
     // generation; closing/reusing a socket invalidates already queued work.
@@ -42,6 +45,7 @@ private:
         char *text = nullptr;
         size_t bytes = 0;
         Kind kind = Kind::Log;
+        uint32_t stateRev = 0;
         Client clients[MAX_CLIENTS];
     };
     httpd_handle_t _server = nullptr;
