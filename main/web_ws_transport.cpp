@@ -90,23 +90,46 @@ void WebWsTransport::discard(size_t index) {
     _pending[--_count] = {};
 }
 
-bool WebWsTransport::publish(const char *text, Kind kind) {
+bool WebWsTransport::publish(const char *text, Kind kind, int excludeFd, uint32_t stateRev) {
     if (!text || !_mutex) return false;
     const size_t length = strnlen(text, MAX_FRAME);
     if (!length || length == MAX_FRAME) return false;
     if (xSemaphoreTake(_mutex, 0) != pdTRUE) return false;
     bool haveClient = false;
-    for (const auto &client : _clients) haveClient |= client.fd >= 0;
+    bool haveTarget = false;
+    Client targets[MAX_CLIENTS];
+    for (size_t i = 0; i < MAX_CLIENTS; ++i) {
+        haveClient |= _clients[i].fd >= 0;
+        if (_clients[i].fd >= 0 && _clients[i].fd != excludeFd) {
+            targets[i] = _clients[i];
+            haveTarget = true;
+        }
+    }
     if (_stopping || !haveClient) {
         xSemaphoreGive(_mutex);
         return false;
     }
-    // State/discovery are snapshots: replace an unsent older snapshot. Logs
-    // are best effort, and can never occupy the space needed by fresh state.
+    // State/discovery are snapshots: replace an unsent older snapshot, unless a
+    // newer stateRev is already queued (e.g. main finishing a stale 1 Hz build
+    // after httpd already published a post-write snapshot).
     if (kind != Kind::Log) {
         for (size_t i = 0; i < _count; ) {
-            if (_pending[i].kind == kind) discard(i); else ++i;
+            if (_pending[i].kind == kind) {
+                if (kind == Kind::State && stateRev > 0 && _pending[i].stateRev > stateRev) {
+                    xSemaphoreGive(_mutex);
+                    return true;
+                }
+                discard(i);
+            } else {
+                ++i;
+            }
         }
+    }
+    // Single-client direct send already delivered this frame synchronously;
+    // older queued state was evicted above, so skip allocating a duplicate copy.
+    if (!haveTarget) {
+        xSemaphoreGive(_mutex);
+        return true;
     }
     const size_t bytes = length + 1;
     while (kind != Kind::Log && (_count == MAX_PENDING || _bytes + bytes > MAX_BYTES)) {
@@ -135,7 +158,8 @@ bool WebWsTransport::publish(const char *text, Kind kind) {
     message.text = copy;
     message.bytes = bytes;
     message.kind = kind;
-    memcpy(message.clients, _clients, sizeof(_clients));
+    message.stateRev = stateRev;
+    memcpy(message.clients, targets, sizeof(targets));
     _bytes += bytes;
     xSemaphoreGive(_mutex);
     xSemaphoreGive(_ready);
