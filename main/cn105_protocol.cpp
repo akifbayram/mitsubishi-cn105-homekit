@@ -410,7 +410,22 @@ void CN105Controller::applyBaudRate(uint32_t baud) {
 // Commands
 // ════════════════════════════════════════════════════════════════════════════
 
+void CN105Controller::expireWantedLocked(uint32_t now) {
+    // Retire transmitted non-temp wanted flags once the grace window lapses so
+    // an unconfirmed fan/vane/mode/power command cannot be resurrected when a
+    // later unrelated command refreshes _wanted.lastChange. (hasTemp has its
+    // own refusal/retry lifecycle in handleInfoResponse().)
+    if ((uint32_t)(now - _wanted.lastChange) < CN105_GRACE_SAFETY_MS) return;
+    if (!(_staged.flags1 & CN105_FLAG_POWER))  _wanted.hasPower = false;
+    if (!(_staged.flags1 & CN105_FLAG_MODE))   _wanted.hasMode = false;
+    if (!(_staged.flags1 & CN105_FLAG_FAN))    _wanted.hasFan = false;
+    if (!(_staged.flags1 & CN105_FLAG_VANE))   _wanted.hasVane = false;
+    if (!(_staged.flags2 & CN105_FLAG2_WVANE)) _wanted.hasWideVane = false;
+}
+
 void CN105Controller::queueCommandLocked(const CN105Command& cmd) {
+    const uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     uint8_t flags = 0;
     if (cmd.power) { flags |= CN105_FLAG_POWER; _staged.power = *cmd.power; _wanted.power = *cmd.power; _wanted.hasPower = true; }
     if (cmd.mode) { flags |= CN105_FLAG_MODE; _staged.mode = *cmd.mode; _wanted.mode = *cmd.mode; _wanted.hasMode = true; }
@@ -427,7 +442,7 @@ void CN105Controller::queueCommandLocked(const CN105Command& cmd) {
     if (flags || cmd.wideVane) {
         _wanted.hasBeenSent = false;
         _wanted.sentFlags &= ~flags;
-        _wanted.lastChange = uptime_ms();
+        _wanted.lastChange = now;
         _sendRequested = true;
         _rangeAwareCommand = true;
         _commandConnection = _state.connectionRevision;
@@ -522,8 +537,9 @@ void CN105Controller::resumeCommands(const CN105Command& cmd, const CN105State& 
 
 void CN105Controller::setPower(bool on) {
     LOG_INFO("CMD: setPower(%s)", on ? "ON" : "OFF");
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags1 |= CN105_FLAG_POWER;
     _staged.power = on;
     _wanted.hasPower = true;
@@ -536,8 +552,9 @@ void CN105Controller::setPower(bool on) {
 
 void CN105Controller::setMode(uint8_t mode) {
     LOG_INFO("CMD: setMode(%s / 0x%02X)", modeToLogStr(mode), mode);
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags1 |= CN105_FLAG_MODE;
     _staged.mode = mode;
     _wanted.hasMode = true;
@@ -552,8 +569,9 @@ void CN105Controller::setTargetTemp(float tempC) {
     if (!std::isfinite(tempC)) return;
     float clamped = std::clamp(tempC, CN105_TEMP_MIN, CN105_TEMP_MAX);
     LOG_INFO("CMD: setTargetTemp(%.1f%sC)", clamped, "\xC2\xB0");
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags1 |= CN105_FLAG_TEMP;
     _staged.temp = clamped;
     _wanted.hasTemp = true;
@@ -566,8 +584,9 @@ void CN105Controller::setTargetTemp(float tempC) {
 
 void CN105Controller::setFanSpeed(uint8_t speed) {
     LOG_INFO("CMD: setFanSpeed(%s / 0x%02X)", fanToLogStr(speed), speed);
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags1 |= CN105_FLAG_FAN;
     _staged.fan = speed;
     _wanted.hasFan = true;
@@ -580,8 +599,9 @@ void CN105Controller::setFanSpeed(uint8_t speed) {
 
 void CN105Controller::setVane(uint8_t position) {
     LOG_INFO("CMD: setVane(%s / 0x%02X)", vaneToLogStr(position), position);
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags1 |= CN105_FLAG_VANE;
     _staged.vane = position;
     _wanted.hasVane = true;
@@ -594,8 +614,9 @@ void CN105Controller::setVane(uint8_t position) {
 
 void CN105Controller::setWideVane(uint8_t position) {
     LOG_INFO("CMD: setWideVane(%s / 0x%02X)", wideVaneToLogStr(position), position);
-    uint32_t now = uptime_ms();
     taskENTER_CRITICAL(&_mux);
+    uint32_t now = uptime_ms();
+    expireWantedLocked(now);
     _staged.flags2 |= CN105_FLAG2_WVANE;
     _staged.wideVane = position;
     _wanted.hasWideVane = true;
@@ -1198,6 +1219,7 @@ void CN105Controller::handleInfoResponse(const uint8_t *data, uint8_t dataLen) {
             _wanted.hasVane = false;
         if (_wanted.hasWideVane && next.wideVane == _wanted.wideVane)
             _wanted.hasWideVane = false;
+        expireWantedLocked(now);
     }
     // The setpoint confirms on its own sent flag, so a command for another
     // field staged meanwhile cannot hold a matching answer open (and the

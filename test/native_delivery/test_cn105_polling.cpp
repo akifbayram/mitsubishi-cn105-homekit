@@ -149,6 +149,23 @@ int main(int, char** argv) {
   c.setFanSpeed(CN105_FAN_2);c.sendPendingChanges();
   for(int i=0;i<1000;i++){c.loop();CHECK(c.getEffectiveState().targetTemp==28);now_ms+=10;}
  }
+ CASE("unconfirmed_fan_and_vane_not_resurrected_by_later_command") {
+  // Unit ignores fan/vane edits (Pump always reports fan=Auto, vane=Auto).
+  // Once the grace window expires, an unrelated setpoint edit must not
+  // resurrect the stale wanted fan or vane values.
+  pump.mode=CN105_MODE_DRY;now_ms=5000;c.begin(&pump);ticks(c);
+  c.setFanSpeed(CN105_FAN_4);c.setVane(CN105_VANE_5);c.sendPendingChanges();
+  for(int i=0;i<1500;i++){c.loop();now_ms+=10;}
+  CHECK(c.getEffectiveState().fanSpeed==CN105_FAN_AUTO);
+  CHECK(c.getEffectiveState().vane==CN105_VANE_AUTO);
+  c.setTargetTemp(24);c.sendPendingChanges();
+  for(int i=0;i<500;i++){
+   c.loop();
+   CHECK(c.getEffectiveState().fanSpeed==CN105_FAN_AUTO);
+   CHECK(c.getEffectiveState().vane==CN105_VANE_AUTO);
+   now_ms+=10;
+  }
+ }
  CASE("first_answer_after_reconnect_never_latches") {
   now_ms=5000;c.begin(&pump);ticks(c);
   c.setTargetTemp(18);c.sendPendingChanges();ticks(c,5,10);pump.target=166;   // unit holds 19.0

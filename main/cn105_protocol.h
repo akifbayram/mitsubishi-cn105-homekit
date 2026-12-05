@@ -525,4 +525,5 @@ private:
     void sendRemoteTempPacket(float tempC);
     void applyBaudRate(uint32_t baud);
     void restartHandshake();
+    void expireWantedLocked(uint32_t now);
 };
