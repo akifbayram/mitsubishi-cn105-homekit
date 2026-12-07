@@ -197,6 +197,10 @@ static int thermostat_write_cb(hap_write_data_t write_data[], int count,
     const bool healthy = g_homekitCtrl && g_homekitCtrl->isHealthy();
     SetpointControl::Command batch;
     bool invalid = false;
+    // Home replays both thresholds in every scene and automation, whatever mode
+    // it selects. With Auto disabled there is no band to edit, so they are
+    // acknowledged unchanged instead of failing the mode and target beside them.
+    const bool bandEditable = settings.get().modeMask & MODE_CAP_AUTO;
     for (int i = 0; i < count; ++i) {
         const auto& w = write_data[i];
         const char* uuid = hap_char_get_type_uuid(w.hc);
@@ -205,6 +209,7 @@ static int thermostat_write_cb(hap_write_data_t write_data[], int count,
             batch.unit.power = w.val.u != 0;
             if (w.val.u) batch.unit.mode = hkTargetStateToCN105Mode(w.val.u);
         } else if (!strcmp(uuid, HAP_CHAR_UUID_TARGET_TEMPERATURE)) batch.unit.targetTemp = w.val.f;
+        else if (!bandEditable) continue;
         else if (!strcmp(uuid, HAP_CHAR_UUID_HEATING_THRESHOLD_TEMPERATURE)) batch.heatingThreshold = w.val.f;
         else if (!strcmp(uuid, HAP_CHAR_UUID_COOLING_THRESHOLD_TEMPERATURE)) batch.coolingThreshold = w.val.f;
     }

@@ -226,6 +226,22 @@ int main(int, char **argv) {
             validCache();
         }
     }
+    CASE("heat_scene_thresholds_ignored_with_auto_disabled") {
+        // Home replays both thresholds beside the mode and target of a scene.
+        settings.get().modeMask = MODE_CAP_HEAT;
+        homekit_create_thermostat(&acc);
+        const float heat = s_heatThresh->value.f, cool = s_coolThresh->value.f;
+        int st[4] = {-1, -1, -1, -1};
+        hap_write_data_t w[4] = {{s_targetState, {.u = 1}, &st[0]},
+                                 {s_targetTemp, {.f = 18}, &st[1]},
+                                 {s_heatThresh, {.f = 19}, &st[2]},
+                                 {s_coolThresh, {.f = 23}, &st[3]}};
+        CHECK(thermostat->write_cb(w, 4, nullptr, nullptr) == HAP_SUCCESS);
+        CHECK(!st[0] && !st[1] && !st[2] && !st[3]);
+        CHECK(c.getEffectiveState().targetTemp == 18);
+        CHECK(s_heatThresh->value.f == heat && s_coolThresh->value.f == cool);
+        validCache();
+    }
     CASE("auto_threshold_batch_and_stale_common_slider") {
         auto cfg = settings.setpointSettings();
         cfg.preferences.mode[0] = {Selection::Manual, {20, 28}};
