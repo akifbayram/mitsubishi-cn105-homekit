@@ -161,6 +161,9 @@ struct CN105State {
     bool     hasError   = false;
     float    runtimeHours = 0.0f;     // accumulated runtime from 0x03 data[11:13]
     bool     runtimeValid = false;
+    uint16_t inputPowerW = 0;         // instantaneous input power, 0x06 data[5:6] (W)
+    float    energyKwh   = 0.0f;      // lifetime energy counter, 0x06 data[7:8] / 10 (kWh)
+    bool     energyValid = false;     // latched once the unit reports non-zero power or energy
     bool     connected   = false;
     uint32_t lastUpdate  = 0;
     uint32_t settingsRevision = 0;

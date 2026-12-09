@@ -315,4 +315,26 @@ int main(int, char** argv) {
   c.setPower(false);c.sendPendingChanges();ticks(c,100,10);CHECK(pump.sets==0);
   ticks(c,330,10);CHECK(pump.sets==1);CHECK(!pump.power);
  }
+ CASE("status_reply_decodes_power_and_energy") {
+  // Bytes from a metering unit while heating: FC 62 01 30 10 06 00 00 00 01
+  // 04 CB 0F EB ... = 1227 W, 407.5 kWh.
+  now_ms=5000;pump.watts=1227;pump.energy10=4075;c.begin(&pump);ticks(c,100,10);
+  CN105State st=c.getState();
+  CHECK(st.energyValid);CHECK(st.inputPowerW==1227);CHECK(fabsf(st.energyKwh-407.5f)<0.01f);
+  // Standby: power falls but stays valid; the counter only moves forward.
+  pump.watts=6;ticks(c,300,10);st=c.getState();
+  CHECK(st.energyValid);CHECK(st.inputPowerW==6);CHECK(fabsf(st.energyKwh-407.5f)<0.01f);
+  // A metering unit fully off can report 0 W; that is a reading, not "no meter".
+  pump.watts=0;ticks(c,300,10);st=c.getState();
+  CHECK(st.energyValid);CHECK(st.inputPowerW==0);CHECK(fabsf(st.energyKwh-407.5f)<0.01f);
+  // The full 16-bit range of both fields.
+  pump.watts=0xFFFF;pump.energy10=0xFFFF;ticks(c,300,10);st=c.getState();
+  CHECK(st.inputPowerW==65535);CHECK(fabsf(st.energyKwh-6553.5f)<0.01f);
+ }
+ CASE("status_reply_without_metering_stays_invalid") {
+  // Units without metering leave data[5:8] zero: never reported as 0 W.
+  now_ms=5000;c.begin(&pump);ticks(c,300,10);
+  CN105State st=c.getState();
+  CHECK(c.isHealthy());CHECK(!st.energyValid);CHECK(st.inputPowerW==0);CHECK(st.energyKwh==0.0f);
+ }
 }

@@ -105,6 +105,7 @@ public:
  std::deque<std::pair<uint32_t,std::vector<uint8_t>>> late;
  uint8_t mode=CN105_MODE_AUTO;bool power=true;
  uint8_t target=172,roomRaw=170;
+ uint16_t watts=0,energy10=0;   // 0x06 reply: input power (W), lifetime energy (0.1 kWh)
  bool legacy=false;int legacyC=22;
  void release(){while(!late.empty()&&(int32_t)(now_ms-late.front().first)>=0){for(uint8_t b:late.front().second)rx.push_back(b);late.pop_front();}}
  int read(uint8_t* b,size_t n) override {release();size_t i=0;while(i<n&&!rx.empty()){b[i++]=rx.front();rx.pop_front();}if(i)now_ms+=readCostMs;return i;}
@@ -115,6 +116,7 @@ public:
   if(subtype==CN105_INFO_SETTINGS){p[8]=power?1:0;p[9]=mode;if(legacy)p[10]=31-legacyC;else p[16]=target;}
   if(subtype==CN105_INFO_ROOMTEMP)p[11]=roomRaw;
   if(subtype==CN105_INFO_ERRORCODE)p[9]=0x80;
+  if(subtype==CN105_INFO_STATUS){p[10]=watts>>8;p[11]=watts&0xFF;p[12]=energy10>>8;p[13]=energy10&0xFF;}
   p[21]=CN105Controller::calcChecksum(p,21);
   if(latencyMs){late.push_back({now_ms+latencyMs,std::vector<uint8_t>(p,p+22)});return;}
   for(uint8_t b:p)rx.push_back(b);
