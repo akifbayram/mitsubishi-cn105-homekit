@@ -27,7 +27,7 @@ static Layout sequential(bool single, uint8_t builtSvcs, bool vane) {
     next += thermostat_iids(single);
     l.thermostatLast = next - 1;
     for (int s = 0; s < HK_SLOT_COUNT; ++s) {
-        l.built[s] = s == HK_SLOT_VANE_PRESET ? vane : (builtSvcs & (1 << s)) != 0;
+        l.built[s] = s == HK_SLOT_VANE_PRESET ? vane : (builtSvcs & hk_slot_service_bit(HkSlot(s))) != 0;
         l.first[s] = 0;
         if (!l.built[s]) continue;
         l.first[s] = next;
@@ -45,12 +45,17 @@ static Layout pinned(bool single, uint8_t builtSvcs, bool vane) {
 }
 
 int main() {
-    // ── Service bits: slot order for the four that can be hidden ────────
-    CHECK(HK_SVC_FAN == 1 << HK_SLOT_FAN);
-    CHECK(HK_SVC_FAN_AUTO == 1 << HK_SLOT_FAN_AUTO);
-    CHECK(HK_SVC_FAN_MODE == 1 << HK_SLOT_FAN_MODE);
-    CHECK(HK_SVC_DRY_MODE == 1 << HK_SLOT_DRY_MODE);
-    CHECK(HK_SVC_ALL == (HK_SVC_FAN | HK_SVC_FAN_AUTO | HK_SVC_FAN_MODE | HK_SVC_DRY_MODE));
+    // ── Service bits: one per hideable slot, the Vane Preset has none ───
+    CHECK(hk_slot_service_bit(HK_SLOT_FAN) == HK_SVC_FAN);
+    CHECK(hk_slot_service_bit(HK_SLOT_FAN_AUTO) == HK_SVC_FAN_AUTO);
+    CHECK(hk_slot_service_bit(HK_SLOT_FAN_MODE) == HK_SVC_FAN_MODE);
+    CHECK(hk_slot_service_bit(HK_SLOT_DRY_MODE) == HK_SVC_DRY_MODE);
+    CHECK(hk_slot_service_bit(HK_SLOT_VANE_PRESET) == 0);
+    CHECK(hk_slot_service_bit(HK_SLOT_POWER) == HK_SVC_POWER);
+    // Stable NVS bits: the four older ones never moved.
+    CHECK(HK_SVC_FAN == 1 && HK_SVC_FAN_AUTO == 2 && HK_SVC_FAN_MODE == 4 && HK_SVC_DRY_MODE == 8);
+    CHECK(HK_SVC_POWER == 16);
+    CHECK(HK_SVC_ALL == (HK_SVC_FAN | HK_SVC_FAN_AUTO | HK_SVC_FAN_MODE | HK_SVC_DRY_MODE | HK_SVC_POWER));
 
     // ── Built set: the capability mask gates, hiding only removes ───────
     CHECK(hk_services_available(MODE_CAP_ALL) == HK_SVC_ALL);
@@ -65,9 +70,10 @@ int main() {
             CHECK((built | (hidden & hk_services_available(uint8_t(mask)))) == hk_services_available(uint8_t(mask)));
         }
 
-    // ── Today's numbers, from the code ──────────────────────────────────
-    const int32_t rangeFirst[HK_SLOT_COUNT]  = {20, 26, 31, 36, 41};
-    const int32_t singleFirst[HK_SLOT_COUNT] = {18, 24, 29, 34, 39};
+    // ── Today's numbers, from the code. The first five are the IIDs every
+    //    release before the Power Meter used; the Power Meter follows them.
+    const int32_t rangeFirst[HK_SLOT_COUNT]  = {20, 26, 31, 36, 41, 46};
+    const int32_t singleFirst[HK_SLOT_COUNT] = {18, 24, 29, 34, 39, 44};
     for (bool single : {false, true}) {
         const Layout full = sequential(single, HK_SVC_ALL, true);
         CHECK(full.thermostatLast == (single ? 17 : 19));
@@ -106,7 +112,8 @@ int main() {
                         if (hidden == 0) {
                             const Layout before = sequential(single, built, vane);
                             bool same = true;
-                            for (int s = 0; s < HK_SLOT_COUNT; ++s) same &= before.first[s] == pin.first[s];
+                            // The Power Meter postdates this check: older slots only.
+                            for (int s = 0; s < HK_SLOT_POWER; ++s) same &= before.first[s] == pin.first[s];
                             const bool moves = (!fanCap && (dryCap || vane)) || (!dryCap && vane);
                             CHECK(same == !moves);
                         }

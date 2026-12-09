@@ -298,6 +298,7 @@ static bool safeMode=false,homekitStarted=false;
 static bool homekit_is_started(){return homekitStarted;}
 static void homekit_sync_fan(CN105Controller&){CHECK(homekitStarted);}
 static void homekit_sync_switches(CN105Controller&){CHECK(homekitStarted);}
+static void homekit_sync_power(CN105Controller&){CHECK(homekitStarted);}
 static void run_main_control_tick(CN105Controller& cn105){
 '''
 AUTO += app[app.index("        // ── Correct manual-range violations"):app.index("        // ── ESP-NOW remote")]

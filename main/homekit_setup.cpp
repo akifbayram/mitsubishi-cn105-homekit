@@ -131,10 +131,12 @@ static void homekit_set_setup_id(const char* setupId)
 // bit 5 = Vane Switch service present,
 // bit 6 = Single Auto setpoint (no threshold characteristics),
 // bit 7 = Remote Sensor accessory present.
-// "svcBuilt" beside it records which of Fan, Fan Auto, Fan Mode and Dry Mode
-// were built (HK_SVC_* bits, hk_service_slots.h). A missing key reads as every
-// service the mask allows, which is what firmware before service visibility
-// built, so an upgrade with nothing hidden does not bump.
+// "svcBuilt" beside it records which of Fan, Fan Auto, Fan Mode, Dry Mode and
+// Power Meter were built (HK_SVC_* bits, hk_service_slots.h). A missing key
+// reads as every service the mask allows except Power Meter, which is what
+// firmware before service visibility built, so an upgrade with nothing hidden
+// bumps only for the Power Meter it adds. With no "svcShape" either the device
+// is fresh, and its first build is the baseline.
 static constexpr uint8_t SHAPE_VANE_SWITCH    = 0x20;
 static constexpr uint8_t SHAPE_AUTO_SINGLE    = 0x40;
 static constexpr uint8_t SHAPE_SENSOR_PRESENT = 0x80;
@@ -191,9 +193,11 @@ static void store_service_shape(bool bumpOnChange)
     const uint8_t built = current_built_services();
     const uint32_t temperature = temperature_fingerprint(s_temperatureMetadata);
     uint8_t storedShape = shape;
-    uint8_t storedBuilt = hk_services_available(s_bootModeMask);
+    uint8_t storedBuilt = hk_services_available(s_bootModeMask) & ~HK_SVC_POWER;
     uint32_t storedTemperature = temperature_fingerprint(formerTemperatureMetadata);
     const auto shapeResult = nvs_get_u8(h, "svcShape", &storedShape);
+    // A device that never stored a shape has nothing cached to invalidate.
+    if (shapeResult == ESP_ERR_NVS_NOT_FOUND) storedBuilt = built;
     const auto builtResult = nvs_get_u8(h, "svcBuilt", &storedBuilt);
     const auto tempResult = bumpOnChange ? nvs_get_u32(h, "tempMeta", &storedTemperature) : ESP_OK;
     if ((shapeResult != ESP_OK && shapeResult != ESP_ERR_NVS_NOT_FOUND) ||

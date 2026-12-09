@@ -1090,6 +1090,12 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
           <div class="lbl">Dry Mode</div>
           <label class="ios-toggle"><input type="checkbox" data-hk-svc="8" onchange="toggleHkService(this)" aria-label="Dry Mode"><span class="ios-toggle-slider"></span></label>
         </div>
+        <!-- Power and energy characteristics (homekit_power.cpp); the Home
+             app shows nothing for them. -->
+        <div class="inset-row" id="hkSvcPowerRow">
+          <div class="lbl">Power Meter</div>
+          <label class="ios-toggle"><input type="checkbox" data-hk-svc="16" onchange="toggleHkService(this)" aria-label="Power Meter"><span class="ios-toggle-slider"></span></label>
+        </div>
       </div>
       <!-- Vane Switch (CONTEXT.md › Airflow). Hidden while Vane Type is None.
            The toggle is boot-fixed (the restart bar); presets apply on tap. -->
@@ -2867,12 +2873,6 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       $('runtimeRow').style.display='none';
     }
 
-    if(s.errorCode!=null){
-      $('errorCode').textContent=fmtErr(s.errorCode);
-      $('errorCode').style.color='var(--red)';
-    } else {
-      $('errorCode').textContent='None';
-      $('errorCode').style.color='var(--green)';
     // Input power and lifetime energy: null until the unit reports them.
     var metered=s.powerW!=null&&s.energyKwh!=null;
     $('powerRow').style.display=metered?'':'none';
@@ -2882,6 +2882,12 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       $('energyVal').textContent=s.energyKwh.toFixed(1)+' kWh';
     }
 
+    if(s.errorCode!=null){
+      $('errorCode').textContent=fmtErr(s.errorCode);
+      $('errorCode').style.color='var(--red)';
+    } else {
+      $('errorCode').textContent='None';
+      $('errorCode').style.color='var(--green)';
     }
 
     // ── Room Sensor card: source rows + BLE config ─────────────────────────
@@ -4799,10 +4805,10 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   }
   // ── HomeKit services (Settings › HomeKit) ──────────────────────────────
   // hkHidden carries HK_SVC_* bits (main/hk_service_slots.h), set = removed.
-  // Each tap saves the whole value from the four toggles, hidden rows included.
-  var HK_SVC={fan:1,fanAuto:2,fanMode:4,dry:8};
+  // Each tap saves the whole value from the five toggles, hidden rows included.
+  var HK_SVC={fan:1,fanAuto:2,fanMode:4,dry:8,power:16};
   function hkServicesAvailable(mask){
-    return HK_SVC.fan|HK_SVC.fanAuto|(mask&CAP_BITS.fan?HK_SVC.fanMode:0)|(mask&CAP_BITS.dry?HK_SVC.dry:0);
+    return HK_SVC.fan|HK_SVC.fanAuto|HK_SVC.power|(mask&CAP_BITS.fan?HK_SVC.fanMode:0)|(mask&CAP_BITS.dry?HK_SVC.dry:0);
   }
   // Pending = the next boot would build other services than this boot did.
   // Judged on this boot's mode mask, so a Modes change counts once (restartPending).

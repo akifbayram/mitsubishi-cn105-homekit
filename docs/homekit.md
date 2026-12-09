@@ -32,12 +32,29 @@ Setting the slider to 0% or deactivating the fan service powers the unit off. Au
 
 ## Service Visibility
 
-Four services on the Heat Pump accessory can be removed from HomeKit: the Fan (labelled **Fan Speed** in the web UI), **Fan Auto**, **Fan Mode** and **Dry Mode**. In **Settings › HomeKit › Services**, turn a toggle off to remove that service; turn it on to bring it back. The thermostat cannot be removed.
+Five services on the Heat Pump accessory can be removed from HomeKit: the Fan (labelled **Fan Speed** in the web UI), **Fan Auto**, **Fan Mode**, **Dry Mode** and the **Power Meter**. In **Settings › HomeKit › Services**, turn a toggle off to remove that service; turn it on to bring it back. The thermostat cannot be removed.
 
 - **A change needs a restart.** HomeKit services are fixed when the firmware starts; the web UI shows a restart prompt until then.
 - **Modes still apply.** Fan Mode and Dry Mode exist only while their mode is enabled under **Settings › Modes**. Their toggles are hidden while the mode is off, and the saved choice is kept.
 - **The remaining services keep their IDs.** Each service owns fixed HomeKit instance IDs, so removing one never moves another onto its IDs.
 - Factory Reset shows every service again.
+
+## Power Meter
+
+Many units report their input power and a lifetime energy counter in the 0x06 status reply ([protocol](protocol.md#status-reply-0x06)). HAP has no power or energy characteristic, so the **Power Meter** service carries two widely supported vendor characteristics instead:
+
+| Characteristic | UUID | Value |
+|----------------|------|-------|
+| Consumption | `E863F10D-079E-48FF-8F27-9C2605A29F52` | Input power, W |
+| Total Consumption | `E863F10C-079E-48FF-8F27-9C2605A29F52` | Lifetime energy, kWh (0.1 kWh steps) |
+
+- **Apple's Home app shows nothing for it.** Home ignores the service; the thermostat and every other tile are unchanged.
+- **HomeKit apps and controllers that support these characteristics** show both values on the Heat Pump accessory.
+- The same two values are also in the web UI's state message as `powerW` and `energyKwh`, for integrations that read the WebSocket.
+- **Units without metering** report 0 for both, and the web UI hides its Power and Energy rows. Remove the service under **Settings › HomeKit › Services** if you don't want it.
+- **While the CN105 link is down** the last reading is held rather than dropping to 0 W.
+- The energy counter is the unit's own and wraps after 6553.5 kWh.
+- The service has its own fixed IID slot after the Vane Preset, so adding or removing it never moves the IDs Home scenes are bound to. The firmware update that adds it bumps the HomeKit configuration number once so paired controllers fetch the new database.
 
 ## Dual Setpoint (Auto Mode)
 
@@ -85,6 +102,7 @@ The following data is available from the heat pump but not exposed as HomeKit se
 | Compressor frequency (Hz) | 0x06 status response |
 | Outside air temperature | 0x03 temp response |
 | Runtime hours | 0x03 temp response |
+| Input power, lifetime energy | 0x06 status response (also in the Power Meter service) |
 | Error code | 0x04 error response |
 | Sub mode (Normal/Defrost/Preheat/Standby) | 0x09 standby response |
 | Operating stage (Idle/Diffuse) | 0x09 standby response |

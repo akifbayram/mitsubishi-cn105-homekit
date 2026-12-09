@@ -101,7 +101,8 @@ struct DeviceSettings {
     VanePreset vaneOff = VANE_PRESET_OFF_DEFAULT;
     // HomeKit services the owner removed (hk_service_slots.h): HK_SVC_* bits,
     // bit set = not built. NVS "hkHidden", a stable contract: bit 0 Fan,
-    // bit 1 Fan Auto, bit 2 Fan Mode, bit 3 Dry Mode, never renumbered.
+    // bit 1 Fan Auto, bit 2 Fan Mode, bit 3 Dry Mode, bit 4 Power Meter,
+    // never renumbered.
     // 0 (also a missing key and Factory Reset) shows every service. Takes
     // effect at the next restart; modeMask still gates Fan Mode and Dry Mode.
     uint8_t  hkHidden = 0;

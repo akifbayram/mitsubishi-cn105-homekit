@@ -380,6 +380,7 @@ extern "C" void app_main(void)
         if (homekit_is_started()) {
             homekit_sync_fan(cn105);
             homekit_sync_switches(cn105);
+            homekit_sync_power(cn105);
 #ifdef BLE_ENABLE
             homekit_sensor_loop();
 #endif

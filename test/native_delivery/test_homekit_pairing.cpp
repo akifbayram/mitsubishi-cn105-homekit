@@ -66,15 +66,25 @@ int main(int,char**argv){
   settings.get().autoSingleSetpoint=false;settings.save();reboot();CHECK(start());
   CHECK(configCalls==2);CHECK(hkNvs.committed["hk-meta"]["svcShape"]==std::vector<uint8_t>{0x1F});
  }
- CASE("hidden_services_default_upgrade_no_bump") {
+ CASE("hidden_services_default_upgrade_bumps_for_power_meter_only") {
   // A device from before service visibility: hk-meta has the shape and
-  // temperature keys, ac-settings has no hkHidden.
+  // temperature keys, ac-settings has no hkHidden. The one change it sees is
+  // the Power Meter, which that firmware never built.
   CHECK(start());hkNvs.committed["hk-meta"].erase("svcBuilt");hkNvs.committed["ac-settings"].erase("hkHidden");
   reboot();CHECK(settings.get().hkHidden==0);CHECK(start());
-  CHECK(configCalls==0);CHECK(homekit_get_boot_hidden()==0);
+  CHECK(configCalls==1);CHECK(homekit_get_boot_hidden()==0);
   CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_ALL});
   CHECK(hkNvs.committed["hk-meta"]["svcShape"]==std::vector<uint8_t>{0x1F});
-  reboot();CHECK(start());CHECK(configCalls==0);
+  reboot();CHECK(start());CHECK(configCalls==1);
+ }
+ CASE("power_meter_upgrade_bumps_once") {
+  // A device from the release before the Power Meter: svcBuilt holds the four
+  // older services. The new service is a database change, so c# bumps once.
+  CHECK(start());hkNvs.committed["hk-meta"]["svcBuilt"]={uint8_t(HK_SVC_ALL&~HK_SVC_POWER)};
+  reboot();CHECK(start());CHECK(configCalls==1);CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_ALL});
+  reboot();CHECK(start());CHECK(configCalls==1);
+  hide(HK_SVC_POWER);reboot();CHECK(start());CHECK(configCalls==2);
+  CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_ALL&~HK_SVC_POWER});
  }
  CASE("hidden_service_bumps_once_and_again_on_restore") {
   CHECK(start());hide(HK_SVC_FAN_AUTO);CHECK(homekit_get_boot_hidden()==0);
@@ -91,7 +101,7 @@ int main(int,char**argv){
   CHECK(hkNvs.committed["ac-settings"]["hkHidden"]==std::vector<uint8_t>{HK_SVC_FAN|HK_SVC_DRY_MODE});
   CHECK(start());CHECK(homekit_get_boot_hidden()==(HK_SVC_FAN|HK_SVC_DRY_MODE));
   // Unknown bits from a later firmware load as shown.
-  hkNvs.committed["ac-settings"]["hkHidden"]={0xF2};reboot();CHECK(settings.get().hkHidden==HK_SVC_FAN_AUTO);
+  hkNvs.committed["ac-settings"]["hkHidden"]={0xE2};reboot();CHECK(settings.get().hkHidden==HK_SVC_FAN_AUTO);
  }
  CASE("hidden_mask_gated_service_does_not_bump") {
   // Fan mode is off, so Fan Mode is not built either way.
