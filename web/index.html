@@ -880,6 +880,14 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
           <span class="status-label">Runtime</span>
           <span id="runtimeHrs">--</span>
         </div>
+        <div class="status-item" id="powerRow" style="display:none">
+          <span class="status-label">Power</span>
+          <span id="powerVal">--</span>
+        </div>
+        <div class="status-item" id="energyRow" style="display:none">
+          <span class="status-label">Energy</span>
+          <span id="energyVal">--</span>
+        </div>
         <div class="status-item">
           <span class="status-label">Uptime</span>
           <span id="uptimeVal">--:--:--</span>
@@ -2865,6 +2873,15 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     } else {
       $('errorCode').textContent='None';
       $('errorCode').style.color='var(--green)';
+    // Input power and lifetime energy: null until the unit reports them.
+    var metered=s.powerW!=null&&s.energyKwh!=null;
+    $('powerRow').style.display=metered?'':'none';
+    $('energyRow').style.display=metered?'':'none';
+    if(metered){
+      $('powerVal').textContent=s.powerW+' W';
+      $('energyVal').textContent=s.energyKwh.toFixed(1)+' kWh';
+    }
+
     }
 
     // ── Room Sensor card: source rows + BLE config ─────────────────────────

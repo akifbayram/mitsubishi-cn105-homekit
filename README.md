@@ -376,7 +376,7 @@ The page is organised into cards:
 
 - **Climate** — Off/Heat/Cool/Auto/Dry/Fan selector (power is integrated as Off), target temperature at 0.5°C precision, and in Auto a dual-setpoint range slider for independent heat/cool thresholds
 - **Airflow** — fan speed (Auto, Quiet, Low, Med, High, Max), vertical vane, horizontal vane, swing
-- **Heat Pump · CN105** — link status plus compressor frequency, outside temp, runtime hours, error codes, and sub mode/stage
+- **Heat Pump · CN105** — link status plus compressor frequency, outside temp, runtime hours, input power and lifetime energy (on units that report them), error codes, and sub mode/stage
 - **Room Sensor** — single or averaged room temperature sources, BLE sensor list, readings, offsets, stale timeout (see [Room Temperature](#room-temperature))
 - **Network · Wi-Fi** — current network and uptime, a scan list of nearby networks, credential entry with trial-before-save, and *Forget Wi-Fi…* under **Advanced**
 - **HomeKit** — pairing status, controller count, setup code with copy button, QR code, toggles that remove Fan Speed, Fan Auto, Fan Mode or Dry Mode from HomeKit, the optional Vane Switch with its On and Off presets, and reset pairing

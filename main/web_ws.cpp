@@ -1100,14 +1100,14 @@ void WebUI::pushState(int directFd) {
     // every escaped string at the length jsonEscape can actually emit
     // (dstLen - 2): header 497 (31-char deviceName + 32-char SSID, both fully
     // escaped, plus stateRev + roomMembers) + 58 outsideTemp/errorCode/runtime
-    // + 183 heap/health + 108 night gate + 387 remote/dial
+    // + 34 powerW/energyKwh + 183 heap/health + 108 night gate + 387 remote/dial
     // (escaped model + fw) + 304 remoteDials (four bonded dials) + 470
     // config + HomeKit (setup code + URI) + 195 room/Link + 215 blend +
     // roomOffs + 278 legacy BLE + 928 for four bleSensors[] entries with
-    // 48-char escaped names + 1 closing brace = 3624 B. The complete ranges,
+    // 48-char escaped names + 1 closing brace = 3658 B. The complete ranges,
     // saved preferences/band/owner, Auto setpoint mode, three detection
     // references and target status add at most 1186 B (bounded enum strings
-    // and half-degree endpoints). 3624 + 1186 = 4810 B; 5120 leaves 310 B of
+    // and half-degree endpoints). 3658 + 1186 = 4844 B; 5120 leaves 276 B of
     // headroom. Whole sections still roll back atomically if future fields
     // exceed that budget.
     constexpr size_t bufSz = 5120;
@@ -1210,6 +1210,16 @@ void WebUI::pushState(int directFd) {
         stateAppend(buf, bufSz, &n, &want, ",\"runtime\":%.1f", st.runtimeHours);
     } else {
         stateAppend(buf, bufSz, &n, &want, ",\"runtime\":null");
+    }
+    section();
+
+    // Input power (W) and lifetime energy (kWh), from the 0x06 status reply.
+    // null on units that never report either (see CN105State::energyValid).
+    if (st.energyValid) {
+        stateAppend(buf, bufSz, &n, &want, ",\"powerW\":%u,\"energyKwh\":%.1f",
+                    (unsigned)st.inputPowerW, st.energyKwh);
+    } else {
+        stateAppend(buf, bufSz, &n, &want, ",\"powerW\":null,\"energyKwh\":null");
     }
     section();
 
