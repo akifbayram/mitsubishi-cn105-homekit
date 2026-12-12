@@ -19,7 +19,7 @@ idf_component_register(
          "homekit_thermostat.cpp"
          "homekit_fan.cpp"
          "homekit_switches.cpp"
-         "homekit_power.cpp"
+         "homekit_power_meter.cpp"
          "ble_sensor.cpp"
          "homekit_sensor_accessory.cpp"
          "espnow_link.cpp"

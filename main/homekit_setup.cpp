@@ -133,10 +133,10 @@ static void homekit_set_setup_id(const char* setupId)
 // bit 7 = Remote Sensor accessory present.
 // "svcBuilt" beside it records which of Fan, Fan Auto, Fan Mode, Dry Mode and
 // Power Meter were built (HK_SVC_* bits, hk_service_slots.h). A missing key
-// reads as every service the mask allows except Power Meter, which is what
-// firmware before service visibility built, so an upgrade with nothing hidden
-// bumps only for the Power Meter it adds. With no "svcShape" either the device
-// is fresh, and its first build is the baseline.
+// reads as every service the mask allows, which is what firmware before
+// service visibility built, so an upgrade with nothing hidden does not bump.
+// The Power Meter is off until the owner turns it on, so an upgrade to the
+// firmware that added it does not bump either.
 static constexpr uint8_t SHAPE_VANE_SWITCH    = 0x20;
 static constexpr uint8_t SHAPE_AUTO_SINGLE    = 0x40;
 static constexpr uint8_t SHAPE_SENSOR_PRESENT = 0x80;
@@ -146,6 +146,7 @@ static std::atomic<bool> s_started{false};   // hap_start() has succeeded
 static uint8_t s_bootModeMask = MODE_CAP_ALL;
 static bool    s_bootVaneSwitch = false;
 static uint8_t s_bootHidden = 0;
+static bool    s_bootPowerMeter = false;
 
 static uint8_t current_service_shape(void)
 {
@@ -160,7 +161,8 @@ static uint8_t current_service_shape(void)
 
 static uint8_t current_built_services(void)
 {
-    return hk_services_built(s_bootHidden, s_bootModeMask);
+    return hk_services_built(s_bootHidden, s_bootModeMask) |
+           (s_bootPowerMeter ? HK_SVC_POWER_METER : 0);
 }
 
 // Hash explicit bytes rather than struct padding. Include all three min/max/step
@@ -193,11 +195,9 @@ static void store_service_shape(bool bumpOnChange)
     const uint8_t built = current_built_services();
     const uint32_t temperature = temperature_fingerprint(s_temperatureMetadata);
     uint8_t storedShape = shape;
-    uint8_t storedBuilt = hk_services_available(s_bootModeMask) & ~HK_SVC_POWER;
+    uint8_t storedBuilt = hk_services_available(s_bootModeMask);
     uint32_t storedTemperature = temperature_fingerprint(formerTemperatureMetadata);
     const auto shapeResult = nvs_get_u8(h, "svcShape", &storedShape);
-    // A device that never stored a shape has nothing cached to invalidate.
-    if (shapeResult == ESP_ERR_NVS_NOT_FOUND) storedBuilt = built;
     const auto builtResult = nvs_get_u8(h, "svcBuilt", &storedBuilt);
     const auto tempResult = bumpOnChange ? nvs_get_u32(h, "tempMeta", &storedTemperature) : ESP_OK;
     if ((shapeResult != ESP_OK && shapeResult != ESP_ERR_NVS_NOT_FOUND) ||
@@ -260,6 +260,11 @@ uint8_t homekit_get_boot_hidden(void)
     return s_bootHidden;
 }
 
+bool homekit_get_boot_power_meter(void)
+{
+    return s_bootPowerMeter;
+}
+
 bool homekit_is_started(void)
 {
     return s_started;
@@ -283,6 +288,7 @@ bool homekit_init(const char* name, const char* manufacturer,
     s_bootVaneSwitch = vane_switch_service_wanted(settings.get().vaneSwitch,
                                                   settings.get().vaneConfig);
     s_bootHidden = settings.get().hkHidden;
+    s_bootPowerMeter = settings.get().powerMeter;
 
     if (!s_coreInited) {
         hap_cfg_t hap_cfg;

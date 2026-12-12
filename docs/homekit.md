@@ -32,7 +32,7 @@ Setting the slider to 0% or deactivating the fan service powers the unit off. Au
 
 ## Service Visibility
 
-Five services on the Heat Pump accessory can be removed from HomeKit: the Fan (labelled **Fan Speed** in the web UI), **Fan Auto**, **Fan Mode**, **Dry Mode** and the **Power Meter**. In **Settings › HomeKit › Services**, turn a toggle off to remove that service; turn it on to bring it back. The thermostat cannot be removed.
+Four services on the Heat Pump accessory can be removed from HomeKit: the Fan (labelled **Fan Speed** in the web UI), **Fan Auto**, **Fan Mode** and **Dry Mode**. In **Settings › HomeKit › Services**, turn a toggle off to remove that service; turn it on to bring it back. The thermostat cannot be removed.
 
 - **A change needs a restart.** HomeKit services are fixed when the firmware starts; the web UI shows a restart prompt until then.
 - **Modes still apply.** Fan Mode and Dry Mode exist only while their mode is enabled under **Settings › Modes**. Their toggles are hidden while the mode is off, and the saved choice is kept.
@@ -45,16 +45,17 @@ Many units report their input power and a lifetime energy counter in the 0x06 st
 
 | Characteristic | UUID | Value |
 |----------------|------|-------|
-| Consumption | `E863F10D-079E-48FF-8F27-9C2605A29F52` | Input power, W |
-| Total Consumption | `E863F10C-079E-48FF-8F27-9C2605A29F52` | Lifetime energy, kWh (0.1 kWh steps) |
+| Power | `E863F10D-079E-48FF-8F27-9C2605A29F52` | Input power, W |
+| Energy | `E863F10C-079E-48FF-8F27-9C2605A29F52` | Lifetime energy, kWh (0.1 kWh steps) |
 
+- **It is off by default.** Turn it on under **Settings › HomeKit › Services** and restart. The toggle appears once the unit has reported a reading; units without metering never show it.
 - **Apple's Home app shows nothing for it.** Home ignores the service; the thermostat and every other tile are unchanged.
-- **HomeKit apps and controllers that support these characteristics** show both values on the Heat Pump accessory.
+- **Smart home apps that support these characteristics** show both values on the Heat Pump accessory. Home Assistant creates a power sensor and an energy sensor from them.
 - The same two values are also in the web UI's state message as `powerW` and `energyKwh`, for integrations that read the WebSocket.
-- **Units without metering** report 0 for both, and the web UI hides its Power and Energy rows. Remove the service under **Settings › HomeKit › Services** if you don't want it.
-- **While the CN105 link is down** the last reading is held rather than dropping to 0 W.
-- The energy counter is the unit's own and wraps after 6553.5 kWh.
-- The service has its own fixed IID slot after the Vane Preset, so adding or removing it never moves the IDs Home scenes are bound to. The firmware update that adds it bumps the HomeKit configuration number once so paired controllers fetch the new database.
+- **Until the first reading after a restart** both characteristics answer "unable to communicate" instead of 0, so an app that records energy does not see the counter reset.
+- **While the CN105 link is down** the last reading is held rather than dropping to 0 W, and the service's Status Active is off.
+- The values are the unit's own, passed through unscaled. Some models are reported to use other units for these fields; if a reading is clearly wrong for your unit, open an issue with the model.
+- The service has its own fixed IID slot after the Vane Switch, so turning it on or off never moves the IDs other services are bound to.
 
 ## Dual Setpoint (Auto Mode)
 
@@ -95,14 +96,14 @@ Both interfaces read the same stored Celsius value but convert to Fahrenheit dif
 
 ## Web UI–Only Diagnostics
 
-The following data is available from the heat pump but not exposed as HomeKit services:
+The following data is available from the heat pump but not exposed as HomeKit services (input power and lifetime energy only through the optional [Power Meter](#power-meter)):
 
 | Sensor | Source |
 |--------|--------|
 | Compressor frequency (Hz) | 0x06 status response |
 | Outside air temperature | 0x03 temp response |
 | Runtime hours | 0x03 temp response |
-| Input power, lifetime energy | 0x06 status response (also in the Power Meter service) |
+| Input power, lifetime energy | 0x06 status response |
 | Error code | 0x04 error response |
 | Sub mode (Normal/Defrost/Preheat/Standby) | 0x09 standby response |
 | Operating stage (Idle/Diffuse) | 0x09 standby response |

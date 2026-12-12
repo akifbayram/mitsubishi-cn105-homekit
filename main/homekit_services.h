@@ -12,7 +12,7 @@ extern "C" {
 
 // ── Service creation (called from homekit_setup during init) ────────────────
 
-/// Create all HomeKit services (thermostat, fan, switches) and add to accessory.
+/// Create all HomeKit services (thermostat, fan, switches, power meter) and add to accessory.
 void homekit_services_create_all(hap_acc_t *acc);
 
 // ── Sync functions (called from main loop every ~2s) ────────────────────────
@@ -30,7 +30,7 @@ void homekit_sync_fan(CN105Controller &cn105);
 void homekit_sync_switches(CN105Controller &cn105);
 
 /// Push CN105 input power and energy to the Power Meter service.
-void homekit_sync_power(CN105Controller &cn105);
+void homekit_sync_power_meter(CN105Controller &cn105);
 
 // ── Per-service creation (internal, called from create_all) ─────────────────
 

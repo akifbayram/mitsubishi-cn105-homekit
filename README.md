@@ -26,7 +26,7 @@ Controls Mitsubishi mini split heat pumps via the CN105 serial connector, compat
 - **Serin Link** — optional physical dial with a display for control and live status over an encrypted wireless link
 - **OTA firmware updates** — SHA256 verification, wrong-image rejection, and automatic rollback
 - **Dual setpoint Auto mode** — independent heating and cooling thresholds
-- **Power and energy** — the unit's input power (W) and lifetime energy (kWh), in the web UI and as HomeKit power and energy characteristics ([details](docs/homekit.md#power-meter))
+- **Power and energy** — the unit's input power (W) and lifetime energy (kWh), in the web UI and, optionally, as HomeKit power and energy characteristics ([details](docs/homekit.md#power-meter))
 - **Multi-board support** — ESP32, ESP32-C3, ESP32-C6, ESP32-S3
 - **WiFi recovery** — credentials trialled before they are saved, plus an automatic fallback AP
 - **Crash-loop safe mode** — the device stays reachable for a firmware update even if it can't boot cleanly
@@ -380,7 +380,7 @@ The page is organised into cards:
 - **Heat Pump · CN105** — link status plus compressor frequency, outside temp, runtime hours, input power and lifetime energy (on units that report them), error codes, and sub mode/stage
 - **Room Sensor** — single or averaged room temperature sources, BLE sensor list, readings, offsets, stale timeout (see [Room Temperature](#room-temperature))
 - **Network · Wi-Fi** — current network and uptime, a scan list of nearby networks, credential entry with trial-before-save, and *Forget Wi-Fi…* under **Advanced**
-- **HomeKit** — pairing status, controller count, setup code with copy button, QR code, toggles that remove Fan Speed, Fan Auto, Fan Mode, Dry Mode or Power Meter from HomeKit, the optional Vane Switch with its On and Off presets, and reset pairing
+- **HomeKit** — pairing status, controller count, setup code with copy button, QR code, toggles that remove Fan Speed, Fan Auto, Fan Mode or Dry Mode from HomeKit, the optional Vane Switch with its On and Off presets, the optional Power Meter, and reset pairing
 - **Link** — paired dial model, firmware, signal, last seen; pair, *Pair another Link*, and cancel; a per-dial *Forget* plus *Forget All* once two or more dials are paired (see [Serin Link](#serin-link))
 - **Device** — device name, °C/°F, vane type, Unit Capabilities (which HVAC modes your unit actually has), log level, and settings export/import; poll interval, CN105 baud rate, and factory reset sit behind an **Advanced** disclosure
 - **Firmware** — installed version, the version menu, manual `.bin` upload, **Flash LED** to identify the device, and Restart (see [OTA Updates](#ota-updates))

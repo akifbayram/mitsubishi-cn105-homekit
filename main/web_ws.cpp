@@ -255,7 +255,7 @@ static bool webConfigTypes(const cJSON* root) {
     for (const char* key : {"deviceName", "trustedHost", "tempUnit", "bleAddr", "bleAddMac", "bleAddName", "bleRenName",
                            "vaneOnV", "vaneOnW", "vaneOffV", "vaneOffW"})
         if (cJSON_HasObjectItem(root, key) && !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(root, key))) return false;
-    for (const char* key : {"betaChannel", "bleEnabled", "autoSingle", "vaneSwitch"})
+    for (const char* key : {"betaChannel", "bleEnabled", "autoSingle", "vaneSwitch", "powerMeter"})
         if (cJSON_HasObjectItem(root, key) && !cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(root, key))) return false;
     return true;
 }
@@ -584,6 +584,14 @@ void WebUI::handleWsMessage(httpd_req_t *req, const char *msg) {
                 settings.get().hkHidden = (uint8_t)intVal;
                 changed = true;
             }
+        }
+
+        // Power Meter service. Stored now, built at the next boot.
+        bool powerMeterVal;
+        if (webGetBool(parsed.get(), "powerMeter", &powerMeterVal)) {
+            if (settings.get().powerMeter != powerMeterVal) LOG_INFO("Config powerMeter=%s", powerMeterVal ? "ON" : "OFF");
+            settings.get().powerMeter = powerMeterVal;
+            changed = true;
         }
 
         // The flag, after the presets so a file that sets both in one message
@@ -1101,13 +1109,13 @@ void WebUI::pushState(int directFd) {
     // (dstLen - 2): header 497 (31-char deviceName + 32-char SSID, both fully
     // escaped, plus stateRev + roomMembers) + 58 outsideTemp/errorCode/runtime
     // + 34 powerW/energyKwh + 183 heap/health + 108 night gate + 387 remote/dial
-    // (escaped model + fw) + 304 remoteDials (four bonded dials) + 470
+    // (escaped model + fw) + 304 remoteDials (four bonded dials) + 512
     // config + HomeKit (setup code + URI) + 195 room/Link + 215 blend +
     // roomOffs + 278 legacy BLE + 928 for four bleSensors[] entries with
-    // 48-char escaped names + 1 closing brace = 3658 B. The complete ranges,
+    // 48-char escaped names + 1 closing brace = 3700 B. The complete ranges,
     // saved preferences/band/owner, Auto setpoint mode, three detection
     // references and target status add at most 1186 B (bounded enum strings
-    // and half-degree endpoints). 3658 + 1186 = 4844 B; 5120 leaves 276 B of
+    // and half-degree endpoints). 3700 + 1186 = 4886 B; 5120 leaves 234 B of
     // headroom. Whole sections still roll back atomically if future fields
     // exceed that budget.
     constexpr size_t bufSz = 5120;
@@ -1214,8 +1222,8 @@ void WebUI::pushState(int directFd) {
     section();
 
     // Input power (W) and lifetime energy (kWh), from the 0x06 status reply.
-    // null on units that never report either (see CN105State::energyValid).
-    if (st.energyValid) {
+    // null on units that never report either (see CN105State::meterValid).
+    if (st.meterValid) {
         stateAppend(buf, bufSz, &n, &want, ",\"powerW\":%u,\"energyKwh\":%.1f",
                     (unsigned)st.inputPowerW, st.energyKwh);
     } else {
@@ -1342,6 +1350,7 @@ void WebUI::pushState(int directFd) {
         ",\"vaneSwitch\":%s"
         ",\"vaneSwitchBoot\":%s"
         ",\"hkHidden\":%d,\"hkHiddenBoot\":%d"
+        ",\"powerMeter\":%s,\"powerMeterBoot\":%s"
         ",\"vaneOnV\":\"%s\",\"vaneOnW\":\"%s\""
         ",\"vaneOffV\":\"%s\",\"vaneOffW\":\"%s\""
         ",\"modeMask\":%d"
@@ -1366,6 +1375,8 @@ void WebUI::pushState(int directFd) {
                  : vane_switch_service_wanted(cfg.vaneSwitch, cfg.vaneConfig)) ? "true" : "false",
         (int)cfg.hkHidden,
         (int)(hkReady ? homekit_get_boot_hidden() : cfg.hkHidden),
+        cfg.powerMeter ? "true" : "false",
+        (hkReady ? homekit_get_boot_power_meter() : cfg.powerMeter) ? "true" : "false",
         vane_to_web_str(cfg.vaneOn.vane), wide_vane_to_web_str(cfg.vaneOn.wideVane),
         vane_to_web_str(cfg.vaneOff.vane), wide_vane_to_web_str(cfg.vaneOff.wideVane),
         (int)cfg.modeMask,

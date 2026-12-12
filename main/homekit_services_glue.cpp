@@ -75,10 +75,10 @@ void homekit_services_create_all(hap_acc_t *acc)
         LOG_INFO("[HK] Vane Switch off (or no vanes) — switch not created");
     }
     // After Vane Preset for the same reason: a new slot only ever goes last.
-    if (built & HK_SVC_POWER) {
-        slots[HK_SLOT_POWER] = homekit_create_power_meter(acc);
+    if (homekit_get_boot_power_meter()) {
+        slots[HK_SLOT_POWER_METER] = homekit_create_power_meter(acc);
     } else {
-        LOG_INFO("[HK] Power Meter hidden — service not created");
+        LOG_INFO("[HK] Power Meter off — service not created");
     }
 
     // The SDK numbers IIDs in creation order, so a missing service would hand

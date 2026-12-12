@@ -55,7 +55,8 @@ Data bytes, counted from the info type at `data[0]`:
 
 Units without metering leave `data[5:8]` zero, so power and energy are only
 reported once either is non-zero; after that a metering unit's 0 W is a real
-reading. The energy counter is 16 bits and wraps after 6553.5 kWh. Example
+reading. The width of the energy counter beyond these two bytes is not known,
+and some models are reported to use other units for both fields. Example
 from a unit heating: `FC 62 01 30 10 06 00 00 00 01 04 CB 0F EB …` is
 1227 W and 407.5 kWh.
 

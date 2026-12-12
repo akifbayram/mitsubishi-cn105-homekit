@@ -298,7 +298,7 @@ static bool safeMode=false,homekitStarted=false;
 static bool homekit_is_started(){return homekitStarted;}
 static void homekit_sync_fan(CN105Controller&){CHECK(homekitStarted);}
 static void homekit_sync_switches(CN105Controller&){CHECK(homekitStarted);}
-static void homekit_sync_power(CN105Controller&){CHECK(homekitStarted);}
+static void homekit_sync_power_meter(CN105Controller&){CHECK(homekitStarted);}
 static void run_main_control_tick(CN105Controller& cn105){
 '''
 AUTO += app[app.index("        // ── Correct manual-range violations"):app.index("        // ── ESP-NOW remote")]
@@ -318,6 +318,19 @@ FAN += fan[fan.index("static hap_char_t *s_fanAutoOn"):fan.index("static int fan
 FAN += "\n" + function(fan, "cn105FanToPercent")
 FAN += "\n" + function(fan[fan.rindex("static void sync_fan_auto"):], "sync_fan_auto")
 FAN += "\n" + function(fan, "homekit_sync_fan") + "\n" + PUMP
+
+# The Power Meter's read callback and sync, against the same fake characteristic.
+meter = (MAIN / "homekit_power_meter.cpp").read_text()
+METER = CN105 + r'''
+union hap_val_t {uint32_t u;float f;bool b;};
+struct hap_char_t {hap_val_t val{};int updates=0;};
+enum hap_status_t {HAP_STATUS_SUCCESS=0,HAP_STATUS_COMM_ERR=-70402};
+enum {HAP_SUCCESS=0,HAP_FAIL=-1};
+static const hap_val_t* hap_char_get_val(hap_char_t* c){return &c->val;}
+static void hap_char_update_val(hap_char_t* c,const hap_val_t* v){if(memcmp(&c->val,v,sizeof(*v)))++c->updates;c->val=*v;}
+'''
+METER += meter[meter.index("static hap_char_t *s_watt"):meter.index("hap_serv_t *homekit_create_power_meter")]
+METER += "\n" + function(meter, "set_status_active") + "\n" + function(meter, "homekit_sync_power_meter") + "\n" + PUMP
 
 # H2 compiles SettingsStore and HomeKit setup intact against NVS/HAP boundaries.
 # The reset stub queues work: storage completion is delivered separately.
@@ -502,7 +515,7 @@ static json_gen_str_t sdk_characteristic(hap_char_t*hc){
 SOURCES = {"link_ranges": LINK_RANGES,"web_ranges": WEB,"homekit_ranges": RANGES,"setpoint_control": CONTROL, "cn105_polling": CN105 + PUMP, "cn105_float_setters": CN105 + PUMP,
            "cn105_capabilities": CN105 + PUMP,
            "link_source": LINK, "ble_handoff": BLE, "auto_band": AUTO,
-           "homekit_fan": FAN, "factory_reset": FACTORY, "homekit_pairing": HOMEKIT, "setpoint_settings": HOMEKIT}
+           "homekit_fan": FAN, "homekit_power_meter": METER, "factory_reset": FACTORY, "homekit_pairing": HOMEKIT, "setpoint_settings": HOMEKIT}
 failed = False
 with tempfile.TemporaryDirectory(prefix="cn105-native-delivery-") as directory:
     build = Path(directory)
@@ -513,7 +526,7 @@ with tempfile.TemporaryDirectory(prefix="cn105-native-delivery-") as directory:
         path.write_text(source + "\n" + (HERE / ("test_" + name + ".cpp")).read_text())
         exe = build / name
         subprocess.run(["g++", "-std=c++17", "-DUNIT_TEST", "-I" + str(MAIN), str(path), *([str(MAIN / "solar.cpp")] if name in ("auto_band", "link_ranges") else []),
-                        *([str(MAIN / "setpoint_range.cpp")] if name.startswith("cn105_") or name in ("link_ranges", "auto_band", "homekit_fan", "homekit_pairing", "factory_reset", "setpoint_settings", "setpoint_control", "homekit_ranges", "web_ranges") else []), *(shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcjson"], text=True)) if name in ("web_ranges", "setpoint_control") else []), "-o", str(exe)], check=True)
+                        *([str(MAIN / "setpoint_range.cpp")] if name.startswith("cn105_") or name in ("link_ranges", "auto_band", "homekit_fan", "homekit_power_meter", "homekit_pairing", "factory_reset", "setpoint_settings", "setpoint_control", "homekit_ranges", "web_ranges") else []), *(shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcjson"], text=True)) if name in ("web_ranges", "setpoint_control") else []), "-o", str(exe)], check=True)
         cases = re.findall(r'CASE\("([^"]+)"\)', (HERE / ("test_" + name + ".cpp")).read_text())
         for case in cases:
             for storage_mode in (["staged", "immediate"] if name == "setpoint_settings" else [None]):

@@ -101,11 +101,13 @@ struct DeviceSettings {
     VanePreset vaneOff = VANE_PRESET_OFF_DEFAULT;
     // HomeKit services the owner removed (hk_service_slots.h): HK_SVC_* bits,
     // bit set = not built. NVS "hkHidden", a stable contract: bit 0 Fan,
-    // bit 1 Fan Auto, bit 2 Fan Mode, bit 3 Dry Mode, bit 4 Power Meter,
-    // never renumbered.
+    // bit 1 Fan Auto, bit 2 Fan Mode, bit 3 Dry Mode, never renumbered.
     // 0 (also a missing key and Factory Reset) shows every service. Takes
     // effect at the next restart; modeMask still gates Fan Mode and Dry Mode.
     uint8_t  hkHidden = 0;
+    // Power Meter service (homekit_power_meter.cpp), off unless the owner
+    // turns it on. NVS "pwrMeter". Takes effect at the next restart.
+    bool     powerMeter = false;
     uint8_t  modeMask = MODE_CAP_ALL; // MODE_CAP_* bits — operating modes this unit supports (mode_caps.h)
     // Which source drives the heat pump's room temperature. Outside the BLE
     // ifdef on purpose: a build without BLE still chooses Internal vs Link.

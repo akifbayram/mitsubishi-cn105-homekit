@@ -1135,8 +1135,8 @@ void CN105Controller::handleInfoResponse(const uint8_t *data, uint8_t dataLen) {
             if (dataLen >= 9) {
                 const uint16_t watts  = (uint16_t)((data[5] << 8) | data[6]);
                 const uint16_t tenths = (uint16_t)((data[7] << 8) | data[8]);
-                if (watts || tenths) next.energyValid = true;
-                if (next.energyValid) {
+                if (watts || tenths) next.meterValid = true;
+                if (next.meterValid) {
                     next.inputPowerW = watts;
                     next.energyKwh = (float)tenths / 10.0f;
                     LOG_DEBUG("STATUS: power=%uW energy=%.1fkWh",
