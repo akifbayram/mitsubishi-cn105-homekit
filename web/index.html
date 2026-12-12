@@ -880,6 +880,14 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
           <span class="status-label">Runtime</span>
           <span id="runtimeHrs">--</span>
         </div>
+        <div class="status-item" id="powerRow" style="display:none">
+          <span class="status-label">Power</span>
+          <span id="powerVal">--</span>
+        </div>
+        <div class="status-item" id="energyRow" style="display:none">
+          <span class="status-label">Energy</span>
+          <span id="energyVal">--</span>
+        </div>
         <div class="status-item">
           <span class="status-label">Uptime</span>
           <span id="uptimeVal">--:--:--</span>
@@ -1064,7 +1072,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
          and the Vane Switch. -->
     <details class="advanced card-section" id="hkServicesBlock" style="display:none">
       <summary>Services</summary>
-      <div class="hk-hint" style="margin:10px 0 10px">HomeKit's thermostat only offers Heat, Cool and Auto. These switches add the unit's other controls; turn on the ones you use.</div>
+      <div class="hk-hint" style="margin:10px 0 10px">HomeKit's thermostat only offers Heat, Cool and Auto. These services add the unit's other controls and readings; turn on the ones you use.</div>
       <div class="card-rows">
         <div class="inset-row">
           <div class="lbl">Fan Speed</div>
@@ -1081,6 +1089,13 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
         <div class="inset-row" id="hkSvcDryRow">
           <div class="lbl">Dry Mode</div>
           <label class="ios-toggle"><input type="checkbox" data-hk-svc="8" onchange="toggleHkService(this)" aria-label="Dry Mode"><span class="ios-toggle-slider"></span></label>
+        </div>
+        <!-- Power and energy characteristics (homekit_power_meter.cpp); the
+             Home app shows nothing for them. Off by default, and offered only
+             once the unit has reported a reading (or it is already on). -->
+        <div class="inset-row hidden" id="hkSvcPowerMeterRow">
+          <div class="lbl">Power Meter</div>
+          <label class="ios-toggle"><input type="checkbox" id="powerMeterToggle" onchange="togglePowerMeter()" aria-label="Power Meter"><span class="ios-toggle-slider"></span></label>
         </div>
       </div>
       <!-- Vane Switch (CONTEXT.md › Airflow). Hidden while Vane Type is None.
@@ -2857,6 +2872,15 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       $('runtimeHrs').textContent=s.runtime.toFixed(0)+' hrs';
     } else {
       $('runtimeRow').style.display='none';
+    }
+
+    // Input power and lifetime energy: null until the unit reports them.
+    var metered=s.powerW!=null&&s.energyKwh!=null;
+    $('powerRow').style.display=metered?'':'none';
+    $('energyRow').style.display=metered?'':'none';
+    if(metered){
+      $('powerVal').textContent=s.powerW+' W';
+      $('energyVal').textContent=s.energyKwh.toFixed(1)+' kWh';
     }
 
     if(s.errorCode!=null){
@@ -4783,6 +4807,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
   // ── HomeKit services (Settings › HomeKit) ──────────────────────────────
   // hkHidden carries HK_SVC_* bits (main/hk_service_slots.h), set = removed.
   // Each tap saves the whole value from the four toggles, hidden rows included.
+  // The Power Meter is its own setting (powerMeter), off by default.
   var HK_SVC={fan:1,fanAuto:2,fanMode:4,dry:8};
   function hkServicesAvailable(mask){
     return HK_SVC.fan|HK_SVC.fanAuto|(mask&CAP_BITS.fan?HK_SVC.fanMode:0)|(mask&CAP_BITS.dry?HK_SVC.dry:0);
@@ -4793,7 +4818,8 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     var avail=hkServicesAvailable(s.modeMaskBoot);
     var svc=s.hkHiddenBoot!=null&&(s.hkHidden&avail)!==(s.hkHiddenBoot&avail);
     var vane=s.vaneSwitchBoot!=null&&s.vaneSwitch!=null&&(!!s.vaneSwitch&&s.vaneConfig>=1)!==s.vaneSwitchBoot;
-    return svc||vane;
+    var meter=s.powerMeterBoot!=null&&s.powerMeter!=null&&!!s.powerMeter!==s.powerMeterBoot;
+    return svc||vane||meter;
   }
   function renderHkServices(s){
     if(s.hkHidden==null) return;
@@ -4806,6 +4832,10 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     if(s.modeMask!=null){
       $('hkSvcFanModeRow').classList.toggle('hidden',!(s.modeMask&CAP_BITS.fan));
       $('hkSvcDryRow').classList.toggle('hidden',!(s.modeMask&CAP_BITS.dry));
+    }
+    if(s.powerMeter!=null&&!keyHeld('pwrMeter',s)){
+      $('hkSvcPowerMeterRow').classList.toggle('hidden',!(s.powerMeter||s.powerW!=null));
+      $('powerMeterToggle').checked=!!s.powerMeter;
     }
   }
   // Services stays open or closed across reloads, like the sections.
@@ -4845,6 +4875,12 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     });
     if(!send({cmd:'config',hkHidden:hidden})){t.checked=!t.checked;return;}
     holdKey('hkSvc');
+  };
+  window.togglePowerMeter=function(){
+    var on=$('powerMeterToggle').checked;
+    if(!send({cmd:'config',powerMeter:on})){$('powerMeterToggle').checked=!on;return;}
+    holdKey('pwrMeter');
+    if(lastState) lastState.powerMeter=on;
   };
   window.pickVanePreset=function(b){
     var grp=b.parentNode.id,cfg={cmd:'config'},key=null;
@@ -5023,7 +5059,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
     // restore the blend model instead of interpreting roomSource as a pick.
     ['roomMode','roomSingle','roomMembers','betaChannel','nightLat','nightLon',
       'nightDuskOff','nightDawnOff','nightCeil',
-      'vaneSwitch','vaneOnV','vaneOnW','vaneOffV','vaneOffW','hkHidden'].forEach(function(k){
+      'vaneSwitch','vaneOnV','vaneOnW','vaneOffV','vaneOffW','hkHidden','powerMeter'].forEach(function(k){
       if(s[k]!==undefined) out.settings[k]=s[k];
     });
     if(Array.isArray(s.roomOffs)) out.settings.roomOffs=s.roomOffs.slice(0,6);
@@ -5108,6 +5144,7 @@ a.mode-row.card-section{--divider-inset:18px;width:auto;margin:16px -18px -18px;
       // Absent in files from before the setting: the device keeps its services.
       // The firmware refuses unknown bits and logs it.
       if(typeof st.hkHidden==='number') cfg.hkHidden=st.hkHidden;
+      if(typeof st.powerMeter==='boolean') cfg.powerMeter=st.powerMeter;
       if(typeof st.modeMask==='number') cfg.modeMask=st.modeMask;
       if(typeof st.betaChannel==='boolean') cfg.betaChannel=st.betaChannel;
       if(typeof st.roomTimeout==='number') cfg.bleTimeout=st.roomTimeout;

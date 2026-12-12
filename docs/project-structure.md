@@ -14,6 +14,7 @@ main/
   homekit_thermostat.cpp      # Thermostat service (write callback, sync, dual setpoint)
   homekit_fan.cpp             # Fan v2 + Fan Auto switch services
   homekit_switches.cpp        # FAN mode, DRY mode + opt-in Vane Preset switch services
+  homekit_power_meter.cpp     # Power Meter service (power + energy characteristics)
   web_server.cpp/h            # HTTP server setup, request routing, HomeKit status
   web_ws.cpp                  # WebSocket handler, state push, command dispatch
   web_ota.cpp                 # OTA firmware upload with SHA256 verification

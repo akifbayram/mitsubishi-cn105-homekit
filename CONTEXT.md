@@ -31,3 +31,7 @@ _Avoid_: Vane scene, preset switch
 **Hidden Service**:
 One of Fan, Fan Auto, Fan Mode or Dry Mode that the owner removed from the Heat Pump accessory under Settings › HomeKit › Services. It is not built at the next boot, and every service that stays keeps its HomeKit instance IDs.
 _Avoid_: Disabled service, removed tile
+
+**Power Meter**:
+The optional HomeKit service on the Heat Pump accessory, off by default, that carries the unit's input power (W) and lifetime energy (kWh) as vendor characteristics. HomeKit apps and controllers that support them read it; Apple's Home app shows nothing for it.
+_Avoid_: Energy sensor, outlet, consumption service

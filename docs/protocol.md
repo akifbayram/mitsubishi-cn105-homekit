@@ -22,7 +22,7 @@ The CN105 connector uses a serial protocol at 2400 baud with 8E1 (even parity). 
 | 0x02 | Settings | Power, mode, target temp, fan, vane, wide vane |
 | 0x03 | Room temp | Room temperature, outside temperature, runtime hours |
 | 0x04 | Error | Error code (0x80 = normal) |
-| 0x06 | Status | Operating state, compressor frequency |
+| 0x06 | Status | Operating state, compressor frequency, input power, lifetime energy |
 | 0x09 | Standby | Sub mode, stage, auto sub mode |
 
 The configured interval is the idle delay between cycles. A settings SET
@@ -41,6 +41,24 @@ SET for all five phases. Every well-formed reply updates state, but only the
 response type currently requested advances the cycle. Three consecutive
 error-query timeouts disable the optional `0x04` phase; a later `0x04` answer
 re-enables it.
+
+## Status Reply (0x06)
+
+Data bytes, counted from the info type at `data[0]`:
+
+| Byte | Field | Decode |
+|------|-------|--------|
+| `data[3]` | Compressor frequency | Hz; some units always report 0 |
+| `data[4]` | Operating | non-zero = compressor running |
+| `data[5:6]` | Input power | big-endian, W |
+| `data[7:8]` | Lifetime energy | big-endian, 0.1 kWh steps |
+
+Units without metering leave `data[5:8]` zero, so power and energy are only
+reported once either is non-zero; after that a metering unit's 0 W is a real
+reading. The width of the energy counter beyond these two bytes is not known,
+and some models are reported to use other units for both fields. Example
+from a unit heating: `FC 62 01 30 10 06 00 00 00 01 04 CB 0F EB …` is
+1227 W and 407.5 kWh.
 
 ## Remote Temperature (0x07)
 
