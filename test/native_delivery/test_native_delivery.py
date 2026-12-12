@@ -326,6 +326,15 @@ union hap_val_t {uint32_t u;float f;bool b;};
 struct hap_char_t {hap_val_t val{};int updates=0;};
 enum hap_status_t {HAP_STATUS_SUCCESS=0,HAP_STATUS_COMM_ERR=-70402};
 enum {HAP_SUCCESS=0,HAP_FAIL=-1};
+#include <map>
+#include <string>
+using nvs_handle_t=uint32_t;enum {ESP_OK=0,ESP_ERR_NVS_NOT_FOUND=0x1102,NVS_READONLY=0,NVS_READWRITE=1};
+static std::map<std::string,uint16_t> meterNvs;static int meterNvsWrites=0;static bool meterNvsFails=false;
+static int nvs_open(const char*,int,nvs_handle_t* h){*h=1;return meterNvsFails?-1:ESP_OK;}
+static void nvs_close(nvs_handle_t){}
+static int nvs_get_u16(nvs_handle_t,const char* k,uint16_t* v){if(!meterNvs.count(k))return ESP_ERR_NVS_NOT_FOUND;*v=meterNvs[k];return ESP_OK;}
+static int nvs_set_u16(nvs_handle_t,const char* k,uint16_t v){meterNvs[k]=v;++meterNvsWrites;return ESP_OK;}
+static int nvs_commit(nvs_handle_t){return ESP_OK;}
 static const hap_val_t* hap_char_get_val(hap_char_t* c){return &c->val;}
 static void hap_char_update_val(hap_char_t* c,const hap_val_t* v){if(memcmp(&c->val,v,sizeof(*v)))++c->updates;c->val=*v;}
 '''

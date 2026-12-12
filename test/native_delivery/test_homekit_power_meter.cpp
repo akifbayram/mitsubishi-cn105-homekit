@@ -36,6 +36,32 @@ int main(int, char** argv) {
   now_ms=5000;pump.watts=0;pump.energy10=4075;c.begin(&pump);ticks(c,100,10);homekit_sync_power_meter(c);
   CHECK(!readFails(&watt));CHECK(watt.val.f==0.0f);CHECK(active.val.b);
  }
+ CASE("energy_total_is_saved_a_whole_kwh_at_a_time") {
+  // Nothing saved yet: the first reading is stored at once.
+  power_meter_load_saved();CHECK(!s_savedValid);
+  now_ms=5000;pump.watts=1227;pump.energy10=4075;c.begin(&pump);ticks(c,100,10);homekit_sync_power_meter(c);
+  CHECK(meterNvs["meterKwh10"]==4075);CHECK(meterNvsWrites==1);
+  // 0.9 kWh later nothing is written; at 1 kWh it is.
+  pump.energy10=4084;now_ms+=4000;ticks(c,300,10);homekit_sync_power_meter(c);CHECK(meterNvsWrites==1);
+  pump.energy10=4085;now_ms+=4000;ticks(c,300,10);homekit_sync_power_meter(c);
+  CHECK(meterNvsWrites==2);CHECK(meterNvs["meterKwh10"]==4085);
+  // The next boot starts from the saved total, not 0.
+  s_savedValid=false;s_savedTenths=0;power_meter_load_saved();CHECK(s_savedValid);CHECK(s_savedTenths==4085);
+ }
+ CASE("another_units_lower_total_replaces_the_saved_one") {
+  meterNvs["meterKwh10"]=4075;power_meter_load_saved();
+  now_ms=5000;pump.watts=300;pump.energy10=120;c.begin(&pump);ticks(c,100,10);homekit_sync_power_meter(c);
+  CHECK(meterNvs["meterKwh10"]==120);CHECK(fabsf(kwh.val.f-12.0f)<0.01f);
+ }
+ CASE("unit_without_metering_saves_nothing") {
+  now_ms=5000;c.begin(&pump);ticks(c,300,10);homekit_sync_power_meter(c);
+  CHECK(meterNvsWrites==0);CHECK(!meterNvs.count("meterKwh10"));
+ }
+ CASE("storage_failure_does_not_stop_the_readings") {
+  meterNvsFails=true;power_meter_load_saved();CHECK(!s_savedValid);
+  now_ms=5000;pump.watts=1227;pump.energy10=4075;c.begin(&pump);ticks(c,100,10);homekit_sync_power_meter(c);
+  CHECK(!readFails(&kwh));CHECK(fabsf(kwh.val.f-407.5f)<0.01f);CHECK(meterNvsWrites==0);
+ }
  CASE("not_built_is_a_no_op") {
   s_watt=s_kwh=s_statusActive=nullptr;
   now_ms=5000;pump.watts=1227;pump.energy10=4075;c.begin(&pump);ticks(c,100,10);homekit_sync_power_meter(c);

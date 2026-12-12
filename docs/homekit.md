@@ -52,7 +52,7 @@ Many units report their input power and a lifetime energy counter in the 0x06 st
 - **Apple's Home app shows nothing for it.** Home ignores the service; the thermostat and every other tile are unchanged.
 - **Smart home apps that support these characteristics** show both values on the Heat Pump accessory. Home Assistant creates a power sensor and an energy sensor from them.
 - The same two values are also in the web UI's state message as `powerW` and `energyKwh`, for integrations that read the WebSocket.
-- **Until the first reading after a restart** both characteristics answer "unable to communicate" instead of 0, so an app that records energy does not see the counter reset.
+- **Until the first reading after a restart** both characteristics answer "unable to communicate" instead of 0, so an app that records energy does not see the counter reset. The firmware also saves the energy total (once per kWh) and starts from it, so the accessory database never lists 0 for a unit that has metered.
 - **While the CN105 link is down** the last reading is held rather than dropping to 0 W, and the service's Status Active is off.
 - The values are the unit's own, passed through unscaled. Some models are reported to use other units for these fields; if a reading is clearly wrong for your unit, open an issue with the model.
 - The service has its own fixed IID slot after the Vane Switch, so turning it on or off never moves the IDs other services are bound to.
