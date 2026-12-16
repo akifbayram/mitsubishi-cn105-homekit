@@ -56,6 +56,10 @@ bool homekit_get_boot_vane_switch(void);
 // change until restart.
 uint8_t homekit_get_boot_hidden(void);
 
+// Whether the Power Meter service was built at boot. Differs from
+// settings.get().powerMeter after a web-UI change until restart.
+bool homekit_get_boot_power_meter(void);
+
 // Installed temperature metadata, in canonical half-degrees (target, heat, cool).
 struct HomekitTemperatureMetadata {
     int16_t min2[3], max2[3];

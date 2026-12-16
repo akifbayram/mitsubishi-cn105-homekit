@@ -76,6 +76,24 @@ int main(int,char**argv){
   CHECK(hkNvs.committed["hk-meta"]["svcShape"]==std::vector<uint8_t>{0x1F});
   reboot();CHECK(start());CHECK(configCalls==0);
  }
+ CASE("power_meter_is_opt_in_and_bumps_when_toggled") {
+  // Off by default, so the firmware that added it changes nothing on upgrade:
+  // svcBuilt from the release before holds the four older services.
+  CHECK(start());CHECK(!settings.get().powerMeter);CHECK(!homekit_get_boot_power_meter());
+  CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_ALL});
+  reboot();CHECK(start());CHECK(configCalls==0);
+  // Turning it on is a database change at the next boot, once.
+  settings.get().powerMeter=true;settings.save();CHECK(!homekit_get_boot_power_meter());
+  reboot();CHECK(settings.get().powerMeter);CHECK(start());CHECK(homekit_get_boot_power_meter());
+  CHECK(configCalls==1);CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_ALL|HK_SVC_POWER_METER});
+  CHECK(hkNvs.committed["hk-meta"]["svcShape"]==std::vector<uint8_t>{0x1F});   // shape byte untouched
+  reboot();CHECK(start());CHECK(configCalls==1);
+  // It is not an hkHidden bit: hiding everything leaves it built.
+  hide(HK_SVC_ALL);reboot();CHECK(start());CHECK(configCalls==2);
+  CHECK(builtMeta()==std::vector<uint8_t>{HK_SVC_POWER_METER});
+  settings.get().powerMeter=false;settings.save();reboot();CHECK(start());CHECK(configCalls==3);
+  CHECK(builtMeta()==std::vector<uint8_t>{0});
+ }
  CASE("hidden_service_bumps_once_and_again_on_restore") {
   CHECK(start());hide(HK_SVC_FAN_AUTO);CHECK(homekit_get_boot_hidden()==0);
   reboot();CHECK(settings.get().hkHidden==HK_SVC_FAN_AUTO);CHECK(start());

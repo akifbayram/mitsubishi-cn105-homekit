@@ -39,6 +39,24 @@ Four services on the Heat Pump accessory can be removed from HomeKit: the Fan (l
 - **The remaining services keep their IDs.** Each service owns fixed HomeKit instance IDs, so removing one never moves another onto its IDs.
 - Factory Reset shows every service again.
 
+## Power Meter
+
+Many units report their input power and a lifetime energy counter in the 0x06 status reply ([protocol](protocol.md#status-reply-0x06)). HAP has no power or energy characteristic, so the **Power Meter** service carries two widely supported vendor characteristics instead:
+
+| Characteristic | UUID | Value |
+|----------------|------|-------|
+| Power | `E863F10D-079E-48FF-8F27-9C2605A29F52` | Input power, W |
+| Energy | `E863F10C-079E-48FF-8F27-9C2605A29F52` | Lifetime energy, kWh (0.1 kWh steps) |
+
+- **It is off by default.** Turn it on under **Settings › HomeKit › Services** and restart. The toggle appears once the unit has reported a reading; units without metering never show it.
+- **Apple's Home app shows nothing for it.** Home ignores the service; the thermostat and every other tile are unchanged.
+- **Smart home apps that support these characteristics** show both values on the Heat Pump accessory. Home Assistant creates a power sensor and an energy sensor from them.
+- The same two values are also in the web UI's state message as `powerW` and `energyKwh`, for integrations that read the WebSocket.
+- **Until the first reading after a restart** both characteristics answer "unable to communicate" instead of 0, so an app that records energy does not see the counter reset. The firmware also saves the energy total (once per kWh) and starts from it, so the accessory database never lists 0 for a unit that has metered.
+- **While the CN105 link is down** the last reading is held rather than dropping to 0 W, and the service's Status Active is off.
+- The values are the unit's own, passed through unscaled. Some models are reported to use other units for these fields; if a reading is clearly wrong for your unit, open an issue with the model.
+- The service has its own fixed IID slot after the Vane Switch, so turning it on or off never moves the IDs other services are bound to.
+
 ## Dual Setpoint (Auto Mode)
 
 The HomeKit Thermostat service supports independent heating and cooling thresholds, but the CN105 protocol only accepts a **single target temperature**. The controller maps the two thresholds onto that single setpoint with a room-vs-band deadband: room below the heating threshold → send the heating threshold; room above the cooling threshold → send the cooling threshold; room inside the band → send the current room temperature so the unit idles. The heat pump's reported `autoSubMode` is used only for status display, not to choose the setpoint (it lags and can latch to a stale side). A 2°C minimum gap is enforced between thresholds.
@@ -78,13 +96,14 @@ Both interfaces read the same stored Celsius value but convert to Fahrenheit dif
 
 ## Web UI–Only Diagnostics
 
-The following data is available from the heat pump but not exposed as HomeKit services:
+The following data is available from the heat pump but not exposed as HomeKit services (input power and lifetime energy only through the optional [Power Meter](#power-meter)):
 
 | Sensor | Source |
 |--------|--------|
 | Compressor frequency (Hz) | 0x06 status response |
 | Outside air temperature | 0x03 temp response |
 | Runtime hours | 0x03 temp response |
+| Input power, lifetime energy | 0x06 status response |
 | Error code | 0x04 error response |
 | Sub mode (Normal/Defrost/Preheat/Standby) | 0x09 standby response |
 | Operating stage (Idle/Diffuse) | 0x09 standby response |

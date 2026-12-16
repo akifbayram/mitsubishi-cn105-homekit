@@ -22,7 +22,7 @@ void homekit_services_set_controller(CN105Controller *ctrl)
 // Moves a built service and its characteristics onto its fixed slot.
 static void pin_slot(hap_serv_t *serv, int32_t thermostatLastIid, HkSlot slot)
 {
-    static const char *const NAMES[HK_SLOT_COUNT] = {"Fan", "Fan Auto", "Fan Mode", "Dry Mode", "Vane Preset"};
+    static const char *const NAMES[HK_SLOT_COUNT] = {"Fan", "Fan Auto", "Fan Mode", "Dry Mode", "Vane Preset", "Power Meter"};
     if (!serv) return;
     int32_t iid = hk_slot_first_iid(thermostatLastIid, slot);
     hap_serv_set_iid(serv, iid++);
@@ -73,6 +73,12 @@ void homekit_services_create_all(hap_acc_t *acc)
         slots[HK_SLOT_VANE_PRESET] = homekit_create_vane_switch(acc);
     } else {
         LOG_INFO("[HK] Vane Switch off (or no vanes) — switch not created");
+    }
+    // After Vane Preset for the same reason: a new slot only ever goes last.
+    if (homekit_get_boot_power_meter()) {
+        slots[HK_SLOT_POWER_METER] = homekit_create_power_meter(acc);
+    } else {
+        LOG_INFO("[HK] Power Meter off — service not created");
     }
 
     // The SDK numbers IIDs in creation order, so a missing service would hand

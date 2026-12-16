@@ -1127,6 +1127,22 @@ void CN105Controller::handleInfoResponse(const uint8_t *data, uint8_t dataLen) {
                 LOG_DEBUG("STATUS: compressor=%dHz operating=%s",
                           next.compressorHz, next.operating ? "YES" : "NO");
             }
+            // Input power (W) at data[5:6] and the lifetime energy counter
+            // (0.1 kWh steps) at data[7:8], both big-endian. Units without
+            // metering leave all four bytes zero, so the fields only become
+            // valid once either is non-zero, and stay valid for the session
+            // (a metering unit legitimately reports 0 W when fully off).
+            if (dataLen >= 9) {
+                const uint16_t watts  = (uint16_t)((data[5] << 8) | data[6]);
+                const uint16_t tenths = (uint16_t)((data[7] << 8) | data[8]);
+                if (watts || tenths) next.meterValid = true;
+                if (next.meterValid) {
+                    next.inputPowerW = watts;
+                    next.energyKwh = (float)tenths / 10.0f;
+                    LOG_DEBUG("STATUS: power=%uW energy=%.1fkWh",
+                              (unsigned)next.inputPowerW, next.energyKwh);
+                }
+            }
             break;
 
         case CN105_INFO_STANDBY:

@@ -2,10 +2,11 @@
 // HomeKit service visibility and fixed IID slots — no ESP-IDF deps
 // (host-tested in test/hk_service_slots/). Vocabulary: CONTEXT.md › HomeKit.
 //
-// The owner can remove Fan, Fan Auto, Fan Mode and Dry Mode from the Heat
-// Pump accessory (DeviceSettings::hkHidden). The SDK numbers IIDs in creation
-// order, so a removed service would hand its IIDs to the next one, and a Home
-// scene bound to one switch could drive another. Instead each optional
+// The owner can remove Fan, Fan Auto, Fan Mode and Dry Mode from the Heat Pump
+// accessory (DeviceSettings::hkHidden), and add the Vane Switch and the Power
+// Meter (their own settings, off by default). The SDK numbers IIDs in
+// creation order, so a removed service would hand its IIDs to the next one,
+// and a Home scene bound to one switch could drive another. Instead each optional
 // service owns a fixed slot of IIDs, counted from the thermostat's last IID
 // and reserved whether or not the service is built. With every service built
 // the slots equal the SDK's own sequential numbering.
@@ -21,6 +22,9 @@ inline constexpr uint8_t HK_SVC_FAN_AUTO = 1 << 1;
 inline constexpr uint8_t HK_SVC_FAN_MODE = 1 << 2;
 inline constexpr uint8_t HK_SVC_DRY_MODE = 1 << 3;
 inline constexpr uint8_t HK_SVC_ALL      = 0x0F;
+// "svcBuilt" only: the Power Meter is opt-in (DeviceSettings::powerMeter), so
+// it has no hkHidden bit and HK_SVC_ALL leaves it out.
+inline constexpr uint8_t HK_SVC_POWER_METER = 1 << 4;
 
 // The services this mode mask allows: Fan Mode and Dry Mode need their mode.
 inline constexpr uint8_t hk_services_available(uint8_t modeMask) {
@@ -41,6 +45,7 @@ enum HkSlot : uint8_t {
     HK_SLOT_FAN_MODE,
     HK_SLOT_DRY_MODE,
     HK_SLOT_VANE_PRESET,
+    HK_SLOT_POWER_METER,    // after Vane Preset: added later, so it never moves an older slot
     HK_SLOT_COUNT
 };
 
@@ -51,6 +56,7 @@ inline constexpr uint8_t HK_SLOT_SIZE[HK_SLOT_COUNT] = {
     5,   // Fan Mode: same
     5,   // Dry Mode: same
     5,   // Vane Preset: same
+    5,   // Power Meter: Watt, kWh, StatusActive, Name
 };
 
 // The service's IID; its characteristics follow it in order.

@@ -21,13 +21,13 @@ static int thermostat_iids(bool single) { return 1 + 5 + 1 + (single ? 0 : 2) + 
 struct Layout { int32_t thermostatLast; int32_t first[HK_SLOT_COUNT]; bool built[HK_SLOT_COUNT]; };
 
 // What the SDK assigns with no pinning: every built service takes the next IIDs.
-static Layout sequential(bool single, uint8_t builtSvcs, bool vane) {
+static Layout sequential(bool single, uint8_t builtSvcs, bool vane, bool meter) {
     Layout l{};
     int32_t next = 1 + ACC_INFO_IIDS;
     next += thermostat_iids(single);
     l.thermostatLast = next - 1;
     for (int s = 0; s < HK_SLOT_COUNT; ++s) {
-        l.built[s] = s == HK_SLOT_VANE_PRESET ? vane : (builtSvcs & (1 << s)) != 0;
+        l.built[s] = s == HK_SLOT_VANE_PRESET ? vane : s == HK_SLOT_POWER_METER ? meter : (builtSvcs & (1 << s)) != 0;
         l.first[s] = 0;
         if (!l.built[s]) continue;
         l.first[s] = next;
@@ -37,8 +37,8 @@ static Layout sequential(bool single, uint8_t builtSvcs, bool vane) {
 }
 
 // What homekit_services_create_all() pins.
-static Layout pinned(bool single, uint8_t builtSvcs, bool vane) {
-    Layout l = sequential(single, builtSvcs, vane);
+static Layout pinned(bool single, uint8_t builtSvcs, bool vane, bool meter) {
+    Layout l = sequential(single, builtSvcs, vane, meter);
     for (int s = 0; s < HK_SLOT_COUNT; ++s)
         l.first[s] = l.built[s] ? hk_slot_first_iid(l.thermostatLast, HkSlot(s)) : 0;
     return l;
@@ -51,6 +51,10 @@ int main() {
     CHECK(HK_SVC_FAN_MODE == 1 << HK_SLOT_FAN_MODE);
     CHECK(HK_SVC_DRY_MODE == 1 << HK_SLOT_DRY_MODE);
     CHECK(HK_SVC_ALL == (HK_SVC_FAN | HK_SVC_FAN_AUTO | HK_SVC_FAN_MODE | HK_SVC_DRY_MODE));
+    // The opt-in services have their own settings: no hkHidden bit, and the
+    // Power Meter's svcBuilt bit sits outside the hideable set.
+    CHECK(HK_SVC_POWER_METER == 16 && (HK_SVC_POWER_METER & HK_SVC_ALL) == 0);
+    CHECK((hk_services_available(MODE_CAP_ALL) & HK_SVC_POWER_METER) == 0);
 
     // ── Built set: the capability mask gates, hiding only removes ───────
     CHECK(hk_services_available(MODE_CAP_ALL) == HK_SVC_ALL);
@@ -65,11 +69,13 @@ int main() {
             CHECK((built | (hidden & hk_services_available(uint8_t(mask)))) == hk_services_available(uint8_t(mask)));
         }
 
-    // ── Today's numbers, from the code ──────────────────────────────────
-    const int32_t rangeFirst[HK_SLOT_COUNT]  = {20, 26, 31, 36, 41};
-    const int32_t singleFirst[HK_SLOT_COUNT] = {18, 24, 29, 34, 39};
+    // ── Today's numbers, from the code. The first five are the IIDs every
+    //    release before the Power Meter used; the Power Meter follows them.
+    const int32_t rangeFirst[HK_SLOT_COUNT]  = {20, 26, 31, 36, 41, 46};
+    const int32_t singleFirst[HK_SLOT_COUNT] = {18, 24, 29, 34, 39, 44};
+    CHECK(HK_SLOT_POWER_METER == HK_SLOT_COUNT - 1);   // a later slot only ever goes last
     for (bool single : {false, true}) {
-        const Layout full = sequential(single, HK_SVC_ALL, true);
+        const Layout full = sequential(single, HK_SVC_ALL, true, true);
         CHECK(full.thermostatLast == (single ? 17 : 19));
         for (int s = 0; s < HK_SLOT_COUNT; ++s) {
             CHECK(full.first[s] == (single ? singleFirst : rangeFirst)[s]);
@@ -83,12 +89,13 @@ int main() {
         for (bool fanCap : {false, true})
             for (bool dryCap : {false, true})
                 for (bool vane : {false, true})
+                  for (bool meter : {false, true})
                     for (int hidden = 0; hidden <= HK_SVC_ALL; ++hidden) {
                         const uint8_t mask = uint8_t(MODE_CAP_HEAT | MODE_CAP_COOL | MODE_CAP_AUTO |
                                                      (fanCap ? MODE_CAP_FAN : 0) | (dryCap ? MODE_CAP_DRY : 0));
                         const uint8_t built = hk_services_built(uint8_t(hidden), mask);
-                        const Layout full = sequential(single, HK_SVC_ALL, true);
-                        const Layout pin = pinned(single, built, vane);
+                        const Layout full = sequential(single, HK_SVC_ALL, true, true);
+                        const Layout pin = pinned(single, built, vane, meter);
                         std::set<int32_t> used;
                         for (int s = 0; s < HK_SLOT_COUNT; ++s) {
                             if (!pin.built[s]) continue;
@@ -104,9 +111,10 @@ int main() {
                         // the SDK assigned before this feature only where a
                         // mask-gated switch was missing ahead of a built one.
                         if (hidden == 0) {
-                            const Layout before = sequential(single, built, vane);
+                            const Layout before = sequential(single, built, vane, false);
                             bool same = true;
-                            for (int s = 0; s < HK_SLOT_COUNT; ++s) same &= before.first[s] == pin.first[s];
+                            // The Power Meter postdates this check: older slots only.
+                            for (int s = 0; s < HK_SLOT_POWER_METER; ++s) same &= before.first[s] == pin.first[s];
                             const bool moves = (!fanCap && (dryCap || vane)) || (!dryCap && vane);
                             CHECK(same == !moves);
                         }

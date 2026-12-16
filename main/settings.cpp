@@ -602,6 +602,9 @@ void SettingsStore::begin() {
         uint8_t val = 0;
         nvs_get_u8(_handle, "hkHidden", &val);
         _settings.hkHidden = val & HK_SVC_ALL;
+        val = 0;
+        nvs_get_u8(_handle, "pwrMeter", &val);
+        _settings.powerMeter = (val != 0);
     }
 
     // modeMask — uint8_t (sanitized here so consumers can trust it everywhere)
@@ -923,6 +926,7 @@ void SettingsStore::save() {
     nvs_set_u8(_handle, "vaneOffV", _settings.vaneOff.vane);
     nvs_set_u8(_handle, "vaneOffW", _settings.vaneOff.wideVane);
     nvs_set_u8(_handle, "hkHidden", _settings.hkHidden);
+    nvs_set_u8(_handle, "pwrMeter", _settings.powerMeter ? 1 : 0);
     nvs_set_u8(_handle, "modeMask", _settings.modeMask);
     // Legacy roomSrc stays written (derived) so the dial and a downgrade to
     // the pre-averaging firmware keep their source.

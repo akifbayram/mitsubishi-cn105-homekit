@@ -152,6 +152,22 @@ test('HomeKit service visibility travels with the backup; a file from before it 
   assert.ok(old.sent.every(message => !('hkHidden' in message)));
 });
 
+test('The Power Meter setting travels with the backup; a file from before it sends none', async () => {
+  const withMeter = { ...original, powerMeter: true };
+  const backup = browser(withMeter).export();
+  assert.equal(backup.settings.powerMeter, true);
+  const ui = browser(withMeter);
+  await ui.import(backup);
+  assert.equal(ui.sent[0].powerMeter, true);
+  // Off is a value too, not an absence.
+  const off = browser({ ...original, powerMeter: false });
+  await off.import(browser({ ...original, powerMeter: false }).export());
+  assert.equal(off.sent[0].powerMeter, false);
+  const old = browser(original);
+  await old.import(browser(original).export());
+  assert.ok(old.sent.every(message => !('powerMeter' in message)));
+});
+
 test('restore remaps sparse saved sensor selections and offsets onto a full destination by MAC', async () => {
   const file = browser().export();
   const destination = { ...original, bleSensors: [
