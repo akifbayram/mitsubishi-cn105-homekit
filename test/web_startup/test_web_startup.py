@@ -13,7 +13,7 @@ assert begin
 startup = main[main.index('        // ── Web server deferred init'):main.index('        // ── WebSocket state push')]
 # The sensor loops and OTA validation gate on network readiness, never on
 # the web server having started.
-for gate in ('if (networkReady && now - lastBleLoop', 'if (networkReady && now - lastLinkSensorLoop',
+for gate in ('if (networkReady && (roomSync || now - lastBleLoop', 'if (networkReady && (roomSync || now - lastLinkSensorLoop',
              '!firmwareValidated && networkReady'):
     assert gate in main, gate
 

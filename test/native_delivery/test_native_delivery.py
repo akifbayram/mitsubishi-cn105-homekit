@@ -423,6 +423,8 @@ CONTROL += r'''
 static bool webError=false;
 static int httpd_req_to_sockfd(void*){return 0;}
 static void sendWsText(int,const char*){webError=true;}
+static std::atomic<uint32_t> _stateRev{1};
+static void pushState(int){}
 static void applyWeb(const char*msg){void* req=nullptr;webError=false;auto parsed=webParseObject(msg);if(!parsed){webError=true;return;}
 '''
 CONTROL += ws[ws.index("        // Decode the complete climate"):ws.index("        // Night gate:")] + "\n}\n"
